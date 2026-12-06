@@ -4,7 +4,7 @@
   "minimum_xcode": {"version": "27.2", "build": "27B52"},
   "headsetcontrol": {
     "repository": "https://github.com/Sapd/HeadsetControl.git",
-    "revision": "bfe7376734bf996b23afdd3dad536b7216c04b1a",
+    "revision": "4303f5744de9cbeaee87c5ba85e8f37968865b5a",
     "version": "4.3.0",
     "channel": "snapshot"
   },
