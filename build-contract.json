@@ -5,8 +5,8 @@
   "headsetcontrol": {
     "repository": "https://github.com/Sapd/HeadsetControl.git",
     "revision": "34831c9a8fe8bc05116f62025865802deeb128d1",
-    "version": "4.3.0",
-    "channel": "snapshot"
+    "version": "4.4.0",
+    "channel": "release"
   },
   "hidapi": {
     "repository": "https://github.com/libusb/hidapi.git",
