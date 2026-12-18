@@ -4,9 +4,9 @@
   "minimum_xcode": {"version": "27.2", "build": "27B52"},
   "headsetcontrol": {
     "repository": "https://github.com/Sapd/HeadsetControl.git",
-    "revision": "34831c9a8fe8bc05116f62025865802deeb128d1",
+    "revision": "782193815ca38f89730a11e256786e85599ab1d7",
     "version": "4.4.0",
-    "channel": "release"
+    "channel": "snapshot"
   },
   "hidapi": {
     "repository": "https://github.com/libusb/hidapi.git",
