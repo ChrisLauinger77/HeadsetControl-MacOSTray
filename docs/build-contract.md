@@ -38,7 +38,7 @@ headsetcontrol symbols were inspected. CI and release require Xcode 27.2
 | Input | Value |
 | --- | --- |
 | Minimum Xcode | 27.2, build 27B52 |
-| headsetcontrol | 4.2.0 baseline, snapshot commit `7b760ddb29e4618f4229ab2936a4b009ab2e1fa0` |
+| headsetcontrol | 4.4.0 baseline, snapshot commit `782193815ca38f89730a11e256786e85599ab1d7` |
 | HIDAPI | 0.15.0, commit `d6b2a974608dec3b76fb1e36c189f22b9cf3650c` |
 | Deployment target | macOS 14.0 for application, headsetcontrol and HIDAPI |
 | Architectures | arm64 and x86_64, built on Apple Silicon; Intel tests execute through Rosetta 2 |

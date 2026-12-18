@@ -165,7 +165,7 @@ final class HeadsetControlServiceTests: XCTestCase {
     func testInvalidTestProfilesAreRejectedBeforeAnyLibraryCall() {
         let library = RecordingHeadsetLibrary()
         let service = HeadsetControlService(library: library, inventory: FakeUSBInventory())
-        for profile in [-1, 9, 11, Int.max] {
+        for profile in [-1, 11, Int.max] {
             XCTAssertEqual(service.fetchDevices(testProfile: profile).failureValue?.kind, .invalidTestProfile(profile))
             XCTAssertEqual(service.perform(.lights(false), on: .test(profile: profile), testProfile: profile).failureValue?.kind, .invalidTestProfile(profile))
         }

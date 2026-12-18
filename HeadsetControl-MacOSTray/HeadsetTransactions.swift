@@ -93,6 +93,7 @@ nonisolated struct HeadsetDevice: Sendable {
     let capabilities: [String]
     var battery: Result<HeadsetBattery, HeadsetFailure>? = nil
     var chatmix: Result<Int, HeadsetFailure>? = nil
+    var sidetoneMode: HeadsetSidetoneMode = .unknown
     var sidetone: Result<HeadsetSidetone, HeadsetFailure>? = nil
     var headsetVolume: Result<HeadsetVolume, HeadsetFailure>? = nil
     var microphoneMuted: Result<Bool, HeadsetFailure>? = nil
@@ -129,6 +130,7 @@ nonisolated struct HeadsetDevice: Sendable {
         result["control_target"] = target
         result["battery"] = battery
         result["chatmix"] = chatmix
+        result["sidetoneMode"] = sidetoneMode
         result["sidetone"] = sidetone
         result["headsetVolume"] = headsetVolume
         result["microphoneMuted"] = microphoneMuted
@@ -159,6 +161,7 @@ struct HeadsetMenuAction {
     let target: HeadsetTarget?
     let value: Int
     var deviceName: String = ""
+    var sidetoneMode: HeadsetSidetoneMode = .unknown
 }
 
 struct HeadsetEqualizerMenuAction {

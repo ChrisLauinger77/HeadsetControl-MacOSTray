@@ -60,6 +60,13 @@ final class HeadsetResultsTests: XCTestCase {
         }
     }
 
+    func testSidetoneModeUsesNativeConstantsAndFallsBackForFutureModes() {
+        XCTAssertEqual(HeadsetSidetoneMode(HSC_SIDETONE_MODE_ON_OFF), .onOff)
+        XCTAssertEqual(HeadsetSidetoneMode(HSC_SIDETONE_MODE_LEVELS), .levels)
+        XCTAssertEqual(HeadsetSidetoneMode(HSC_SIDETONE_MODE_UNKNOWN), .unknown)
+        XCTAssertEqual(HeadsetSidetoneMode(hsc_sidetone_mode_t(rawValue: 99)), .unknown)
+    }
+
     func testSidetoneMatchesOnlyAnExactConfiguredPreset() throws {
         let levels = [0, 32, 64, 96, 128]
         let exact = try HeadsetSidetone.decode(level: 64, deviceLevel: 2, deviceMin: 0, deviceMax: 4, levelName: nil).get()

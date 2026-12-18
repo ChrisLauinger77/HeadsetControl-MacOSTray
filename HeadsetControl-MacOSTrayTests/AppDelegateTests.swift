@@ -574,7 +574,7 @@ import XCTest
         let service = HeadsetControlService()
         let delegate = AppDelegate()
         var capabilities: [Int: [String]] = [:]
-        for profile in [7, 10, 7] {
+        for profile in [7, 10, 9, 7] {
             let result = await withCheckedContinuation { continuation in
                 HeadsetIOWorker.shared.enqueue { continuation.resume(returning: service.fetchDevices(testProfile: profile)) }
             }
@@ -582,6 +582,17 @@ import XCTest
             XCTAssertEqual(device.target, .test(profile: profile))
             if let previous = capabilities[profile] { XCTAssertEqual(device.capabilities, previous, "Profile \(profile)") }
             capabilities[profile] = device.capabilities
+            if profile == 9 {
+                XCTAssertEqual(device.sidetoneMode, .unknown)
+                XCTAssertNil(device.sidetone)
+                XCTAssertFalse(device.capabilities.contains("CAP_SIDETONE"))
+                delegate.latestDevices = [device.menuDictionary]
+                let menu = NSMenu()
+                delegate.rebuildMenu(menu)
+                XCTAssertFalse(menu.items.contains { $0.title == localized("Sidetone") })
+                continue
+            }
+            XCTAssertEqual(device.sidetoneMode, .levels)
             guard profile == 10 else { continue }
             XCTAssertEqual(device.capabilities, ["CAP_SIDETONE", "CAP_LIGHTS"])
             XCTAssertNil(device.sidetone)
@@ -648,6 +659,109 @@ import XCTest
         }
     }
 
+    func testBinarySidetoneUsesReadbackAndKeepsExactlyTwoActionsOnError() async throws {
+        let delegate = AppDelegate()
+        let menu = NSMenu()
+        var device = HeadsetDevice(usbID: .testDevice, name: "Binary", vendor: "", product: "",
+                                   capabilities: ["CAP_SIDETONE"], sidetoneMode: .onOff, target: .test(profile: 7))
+        for level in [0, 1, 64, 128, -1] {
+            device.sidetone = HeadsetSidetone.decode(level: level, deviceLevel: 0, deviceMin: 0, deviceMax: 1, levelName: nil)
+            delegate.latestDevices = [device.menuDictionary]
+            delegate.rebuildMenu(menu)
+            let items = try XCTUnwrap(menu.items.first { $0.title == localized("Sidetone") }?.submenu?.items)
+            XCTAssertEqual(items.map(\.title), [localized("Off"), localized("On")])
+            XCTAssertEqual(items.filter { $0.state == .on }.map(\.title),
+                           level < 0 ? [] : [localized(level == 0 ? "Off" : "On")])
+            if case .failure(let error) = device.sidetone {
+                XCTAssertTrue(menu.items.contains { $0.title == error.message })
+            }
+        }
+        var unsupported = device.menuDictionary
+        unsupported["capabilities"] = ["CAP_SIDETONE_STATUS"]
+        delegate.latestDevices = [unsupported]
+        delegate.rebuildMenu(menu)
+        XCTAssertFalse(menu.items.contains { $0.title == localized("Sidetone") })
+    }
+
+    func testWriteOnlySidetoneRefreshWritesAndReconnectPreserveLevelPresets() async throws {
+        let saved = [-1, 12, 34, -1, 78]
+        for (key, value) in zip(AppDefaults.sidetoneKeys, saved) { AppDefaults.standard.set(value, forKey: key) }
+        let provider = RecordingHeadsetProvider()
+        let executor = ManualHeadsetExecutor()
+        let delegate = AppDelegate(headsetController: HeadsetController(provider: provider, executor: executor))
+        let menu = NSMenu()
+        let usb = HeadsetUSBID(vendor: 1, product: 2)
+        let first = HeadsetTarget.physical(usb, attachmentID: 1)
+        var device = HeadsetDevice(usbID: usb, name: "Switch", vendor: "", product: "",
+                                   capabilities: ["CAP_SIDETONE"], sidetoneMode: .onOff, target: first)
+        func refresh(_ devices: [HeadsetDevice]) async {
+            provider.devices = devices
+            delegate.updateStatusItem()
+            executor.runNext()
+            await drainResults()
+            delegate.menuNeedsUpdate(menu)
+        }
+        func actions() throws -> [NSMenuItem] {
+            try XCTUnwrap(menu.items.first { $0.title == localized("Sidetone") }?.submenu?.items)
+        }
+
+        await refresh([device])
+        await refresh([device])
+        let items = try actions()
+        XCTAssertEqual(items.map(\.title), [localized("Off"), localized("On")])
+        XCTAssertTrue(items.allSatisfy { $0.state == .off && $0.action == #selector(AppDelegate.setSidetoneLevel(_:)) })
+        XCTAssertTrue(provider.commands.isEmpty)
+        XCTAssertTrue(executor.jobs.isEmpty)
+        let on = try XCTUnwrap(items.last)
+        let off = try XCTUnwrap(items.first)
+        delegate.setSidetoneLevel(on)
+        executor.runNext()
+        await drainResults()
+        executor.runNext() // Automatic refresh after success.
+        await drainResults()
+        delegate.menuNeedsUpdate(menu)
+        XCTAssertEqual(try actions().map(\.state), [.off, .mixed])
+        XCTAssertNotNil(try actions().last?.toolTip)
+        provider.commandResult = .failure(.init(operation: .command, kind: .native(-5)))
+        delegate.setSidetoneLevel(off)
+        executor.runNext()
+        await drainResults()
+        XCTAssertTrue(delegate.commandFailure?.contains("-5") == true)
+        delegate.menuNeedsUpdate(menu)
+        XCTAssertEqual(try actions().map(\.state), [.off, .mixed])
+        XCTAssertEqual(provider.commands.map { $0.0 }, [.sidetone(128), .sidetone(0)])
+        XCTAssertEqual(provider.commands.map { $0.1 }, [first, first])
+
+        provider.commandResult = .success(())
+        delegate.setSidetoneLevel(off)
+        executor.runNext()
+        await drainResults()
+        executor.runNext()
+        await drainResults()
+        delegate.menuNeedsUpdate(menu)
+        XCTAssertNil(delegate.commandFailure)
+        XCTAssertEqual(try actions().map(\.state), [.mixed, .off])
+
+        await refresh([])
+        XCTAssertFalse(menu.items.contains { $0.title == localized("Sidetone") })
+        device.target = .physical(usb, attachmentID: 2)
+        await refresh([device])
+        XCTAssertEqual(try actions().map(\.state), [.off, .off])
+        delegate.setSidetoneLevel(on)
+        XCTAssertTrue(executor.jobs.isEmpty)
+        let oldSwitch = try XCTUnwrap(actions().last)
+        for mode in [HeadsetSidetoneMode.levels, .unknown] {
+            device.sidetoneMode = mode
+            await refresh([device])
+            XCTAssertEqual(try actions().map(\.title), ["Low", "Medium", "Maximum"].map(localized))
+            XCTAssertEqual(try actions().compactMap { ($0.representedObject as? HeadsetMenuAction)?.value }, [12, 34, 78])
+            delegate.setSidetoneLevel(oldSwitch)
+            XCTAssertTrue(executor.jobs.isEmpty)
+        }
+        XCTAssertEqual(provider.commands.map { $0.0 }, [.sidetone(128), .sidetone(0), .sidetone(0)])
+        XCTAssertEqual(AppDefaults.sidetoneKeys.map { AppDefaults.standard.integer(forKey: $0) }, saved)
+    }
+
     func testSidetoneCommandRefreshesMenuFromObservedLevel() async throws {
         let provider = RecordingHeadsetProvider()
         let executor = ManualHeadsetExecutor()
@@ -710,7 +824,16 @@ import XCTest
             try XCTUnwrap(menu.items.last { $0.title == localized(title) }?.submenu?.items.first)
         }
         // A cached menu item must never be retargeted using the current array.
-        delegate.latestDevices = [menuDevice(target: a)]
+        // Sidetone also requires a fresh observation of the original target.
+        provider.devices = [
+            HeadsetDevice(usbID: .init(vendor: 3, product: 4), name: "B", vendor: "", product: "",
+                          capabilities: ["CAP_SIDETONE"], target: b),
+            HeadsetDevice(usbID: .init(vendor: 1, product: 2), name: "A", vendor: "", product: "",
+                          capabilities: ["CAP_SIDETONE"], target: a)
+        ]
+        delegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
         for item in controls {
             XCTAssertEqual((item.representedObject as? HeadsetMenuAction)?.target, b)
             let selector = try XCTUnwrap(item.action)
