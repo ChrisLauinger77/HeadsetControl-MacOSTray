@@ -16,6 +16,7 @@ let package = Package(
             name: "HeadsetControl-MacOSTray",
             dependencies: ["HeadsetControlCLib"],
             path: "HeadsetControl-MacOSTray",
+            exclude: ["BuildNumber.xcconfig"],
             resources: [
                 .copy("Assets.xcassets"),
                 .copy("HIDAPI-LICENSE.txt")

@@ -70,6 +70,8 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
                 chatmixResult = .failure(.init(operation: .chatmix, kind: .native(code.rawValue)))
             }
         }
+        // Mode is driver metadata, independent of whether the level can be read.
+        let sidetoneMode = HeadsetSidetoneMode(hsc_get_sidetone_mode(handle))
         if hsc_supports(handle, HeadsetCapability.sidetoneStatus.rawValue) {
             var status = hsc_sidetone_status_t()
             let code = hsc_get_sidetone(handle, &status)
@@ -147,6 +149,7 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
             },
             battery: batteryResult,
             chatmix: chatmixResult,
+            sidetoneMode: sidetoneMode,
             sidetone: sidetoneResult,
             headsetVolume: headsetVolumeResult,
             microphoneMuted: microphoneMuted,

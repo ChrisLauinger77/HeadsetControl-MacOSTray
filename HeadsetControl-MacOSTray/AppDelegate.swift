@@ -61,6 +61,8 @@ import UserNotifications
     private(set) var statusIcon: AppIconProvider.StatusIcon = .headset
     // Last title applied to AppKit, also observable in tests without a live status item.
     private(set) var statusTitle = ""
+    // Acknowledgements belong to one attachment and never become telemetry.
+    private var lastAppliedSidetone: [HeadsetTarget: (mode: HeadsetSidetoneMode, level: Int)] = [:]
     private var telemetryFailures: [HeadsetFailure] = []
     private(set) var refreshFailure: HeadsetFailure?
     private(set) var commandFailure: String?
@@ -96,6 +98,7 @@ import UserNotifications
             guard let self, !self.stopping else { return }
             self.lowBatteryNotifications.suspend()
             self.equalizerSettings.invalidate()
+            self.lastAppliedSidetone.removeAll()
             self.updateStatusPresentation()
         }
         equalizerSettings.onApply = { [weak self] curve, target, completion in
@@ -216,7 +219,26 @@ import UserNotifications
     }
 
     @objc func setSidetoneLevel(_ sender: NSMenuItem) {
-        runControlAction(sender) { .sidetone($0) }
+        guard !stopping, let action = sender.representedObject as? HeadsetMenuAction,
+              let target = action.target else { return }
+        guard let device = currentSidetoneDevice(target, mode: action.sidetoneMode) else {
+            commandFailure = HeadsetFailure(operation: .command, kind: .targetUnavailable).message
+            updateStatusPresentation()
+            return
+        }
+        performControlCommand(.sidetone(action.value), on: target, deviceName: device.name) { [weak self] result in
+            guard let self, case .success = result,
+                  let current = self.currentSidetoneDevice(target, mode: action.sidetoneMode),
+                  current.sidetone == nil else { return }
+            self.lastAppliedSidetone[target] = (action.sidetoneMode, action.value)
+        }
+    }
+
+    private func currentSidetoneDevice(_ target: HeadsetTarget, mode: HeadsetSidetoneMode) -> HeadsetDevice? {
+        guard headsetController.snapshotState == .fresh, target.accepts(testProfile: currentTestProfile) else { return nil }
+        return headsetController.snapshot.devices?.first {
+            $0.target == target && $0.sidetoneMode == mode && $0.capabilities.contains("CAP_SIDETONE")
+        }
     }
 
     @objc func setHeadsetVolume(_ sender: NSMenuItem) {
@@ -391,6 +413,7 @@ import UserNotifications
         let profile = currentTestProfile
         if profile != lastRequestedProfile {
             equalizerSettings.invalidate()
+            lastAppliedSidetone.removeAll()
             latestDevices = []
             statusBatteryText = nil
             microphoneMuteStatuses = []
@@ -421,6 +444,12 @@ import UserNotifications
             lowBatteryNotifications.suspend()
         case .success(let devices):
             refreshFailure = nil
+            lastAppliedSidetone = lastAppliedSidetone.filter { target, applied in
+                devices.contains {
+                    $0.target == target && $0.sidetoneMode == applied.mode &&
+                        $0.sidetone == nil && $0.capabilities.contains("CAP_SIDETONE")
+                }
+            }
             latestDevices = devices.map(\.menuDictionary)
             microphoneMuteStatuses = devices.map(\.microphoneMuted)
             telemetryFailures = devices.flatMap(\.failures)
@@ -584,6 +613,53 @@ import UserNotifications
         menu.addItem(item)
         menu.setSubmenu(submenu, for: item)
         return submenu
+    }
+
+    private func addSidetoneMenu(to menu: NSMenu, title: String, target: HeadsetTarget?, deviceName: String,
+                                 mode: HeadsetSidetoneMode, reading: Result<HeadsetSidetone, HeadsetFailure>?) {
+        let submenu = NSMenu(title: title)
+        let binary = mode == .onOff
+        let presets = binary
+            ? [(NSLocalizedString("Off", comment: "Sidetone off"), 0), (NSLocalizedString("On", comment: "Sidetone on"), 128)]
+            : sidetoneLevelsFromSettings.filter { $0.1 != -1 }
+        var menuTitle = title
+        var selected: Int?
+        switch reading {
+        case .success(let status):
+            selected = binary ? (status.level == 0 ? 0 : 1) : status.matchingPresetIndex(in: presets.map { $0.1 })
+            if selected == nil {
+                menuTitle = String(format: NSLocalizedString("Sidetone: %@", comment: "Sidetone level between configured presets"), status.levelText)
+            }
+        case .failure(let error):
+            if binary {
+                // Keep the switch submenu limited to its two actions.
+                menu.addItem(withTitle: error.message, action: nil, keyEquivalent: "")
+            } else {
+                submenu.addItem(withTitle: error.message, action: nil, keyEquivalent: "")
+                submenu.addItem(.separator())
+            }
+        case nil:
+            if let target, let level = lastAppliedSidetone[target]?.level {
+                selected = presets.firstIndex { $0.1 == level }
+            }
+        }
+        for (index, preset) in presets.enumerated() {
+            let (label, level) = preset
+            let item = NSMenuItem(title: label, action: target == nil ? nil : #selector(setSidetoneLevel(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = HeadsetMenuAction(target: target, value: level, deviceName: deviceName, sidetoneMode: mode)
+            if index == selected {
+                if reading == nil {
+                    item.state = .mixed
+                    item.toolTip = String(format: NSLocalizedString("Last applied by this app: %@", comment: "Not device readback"), label)
+                } else {
+                    item.state = .on
+                }
+            }
+            submenu.addItem(item)
+        }
+        let item = menu.addItem(withTitle: menuTitle, action: nil, keyEquivalent: "")
+        menu.setSubmenu(submenu, for: item)
     }
 
     // Colors share the Lights submenu because choosing one also turns the lights
@@ -825,32 +901,9 @@ import UserNotifications
                             addChoiceMenu(to: menu, title: title, options: microphoneVolumeLevelsFromSettings,
                                           action: #selector(setMicrophoneVolume(_:)), target: controlTarget, deviceName: deviceName)
                         case "CAP_SIDETONE":
-                            let sidetoneMenu = NSMenu(title: NSLocalizedString("Sidetone", comment: "Sidetone capability"))
-                            let reading = device["sidetone"] as? Result<HeadsetSidetone, HeadsetFailure>
-                            let current: HeadsetSidetone?
-                            if case .success(let status) = reading { current = status } else { current = nil }
-                            let presets = sidetoneLevelsFromSettings.filter { $0.1 != -1 }
-                            let matchedIndex = current?.matchingPresetIndex(in: presets.map { $0.1 })
-                            if case .failure(let error) = reading {
-                                sidetoneMenu.addItem(withTitle: error.message, action: nil, keyEquivalent: "")
-                                sidetoneMenu.addItem(.separator())
-                            }
-                            for (index, preset) in presets.enumerated() {
-                                let (levelTitle, levelValue) = preset
-                                let item = NSMenuItem(title: levelTitle, action: #selector(setSidetoneLevel(_:)), keyEquivalent: "")
-                                item.state = index == matchedIndex ? .on : .off
-                                item.target = self
-                                item.representedObject = HeadsetMenuAction(target: controlTarget, value: levelValue, deviceName: deviceName)
-                                if controlTarget == nil { item.action = nil }
-                                sidetoneMenu.addItem(item)
-                            }
-                            let menuTitle: String
-                            if let current, matchedIndex == nil {
-                                menuTitle = String(format: NSLocalizedString("Sidetone: %@", comment: "Sidetone level between configured presets"), current.levelText)
-                            } else { menuTitle = title }
-                            let sidetoneMenuItem = NSMenuItem(title: menuTitle, action: nil, keyEquivalent: "")
-                            menu.addItem(sidetoneMenuItem)
-                            menu.setSubmenu(sidetoneMenu, for: sidetoneMenuItem)
+                            addSidetoneMenu(to: menu, title: title, target: controlTarget, deviceName: deviceName,
+                                            mode: device["sidetoneMode"] as? HeadsetSidetoneMode ?? .unknown,
+                                            reading: device["sidetone"] as? Result<HeadsetSidetone, HeadsetFailure>)
                         case "CAP_LIGHTS":
                             addLightsMenu(to: menu, title: title, capabilities: capabilities, target: controlTarget, deviceName: deviceName)
                         case "CAP_VOICE_PROMPTS":

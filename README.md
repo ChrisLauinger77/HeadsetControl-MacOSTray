@@ -112,7 +112,7 @@ Settings
 
 - The tray menu dynamically displays controls based on the capabilities reported by your headset. If a capability is available, a corresponding submenu or action is shown:
 
-- **Sidetone**: Choose from the configured Off, Low, Medium, High and Maximum levels. Sets the sidetone level through the headsetcontrol library.
+- **Sidetone** offers Off and On for headsets that report a switch. Other supported headsets use your configured levels, including hidden presets. A checkmark shows a reported setting. On write-only headsets, a dash marks the last setting successfully applied by this app during the current connection.
 - **Headset volume**, **Microphone Volume**, **Bluetooth Call Volume**: Choose from the configured level presets.
 - **Noise cancelling**: Choose Off, Noise cancelling or Ambient sound. The power-on mode and button modes are set in Settings.
 - **Microphone Noise Filter**: Choose Off, Low or High.

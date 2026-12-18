@@ -129,7 +129,7 @@ def inspect(path, arch, kind):
         # These must be defined in the executable, not imported from a dylib.
         symbols = run("xcrun", "nm", "-arch", arch, "-gU", path)
         for library, required in (
-            ("headsetcontrol", ("hsc_discover", "hsc_free_headsets", "hsc_get_battery", "hsc_version")),
+            ("headsetcontrol", ("hsc_discover", "hsc_free_headsets", "hsc_get_battery", "hsc_get_sidetone_mode", "hsc_version")),
             ("HIDAPI", ("hid_init", "hid_exit", "hid_enumerate", "hid_open_path", "hid_close", "hid_version_str")),
         ):
             for symbol in required:

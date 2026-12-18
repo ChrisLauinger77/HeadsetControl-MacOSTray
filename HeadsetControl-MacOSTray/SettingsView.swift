@@ -246,6 +246,8 @@ struct SettingsSection<Content: View>: View {
                                 .tag(7)
                             Text(NSLocalizedString("8 - Charging, unknown level", comment: "Test mode 8"))
                                 .tag(8)
+                            Text(NSLocalizedString("9 - Battery only", comment: "Test mode 9"))
+                                .tag(9)
                             Text(NSLocalizedString("10 - Limited capabilities", comment: "Test mode 10"))
                                 .tag(10)
                             Text(NSLocalizedString("Disabled", comment: "Test mode disabled"))

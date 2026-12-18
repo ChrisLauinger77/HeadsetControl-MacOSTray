@@ -112,6 +112,18 @@ nonisolated struct HeadsetBattery: Equatable, Sendable {
     }
 }
 
+nonisolated enum HeadsetSidetoneMode: Sendable {
+    case unknown, onOff, levels
+
+    init(_ mode: hsc_sidetone_mode_t) {
+        switch mode {
+        case HSC_SIDETONE_MODE_ON_OFF: self = .onOff
+        case HSC_SIDETONE_MODE_LEVELS: self = .levels
+        default: self = .unknown
+        }
+    }
+}
+
 nonisolated struct HeadsetSidetone: Equatable, Sendable {
     let level: Int
     let deviceLevel: Int

@@ -144,6 +144,7 @@ class MacPackagingTests(unittest.TestCase):
         source = cls.directory / "main.c"
         source.write_text("int hid_init(void); void hsc_discover(void) {}\n"
                           "void hsc_free_headsets(void) {} void hsc_get_battery(void) {}\n"
+                          "void hsc_get_sidetone_mode(void) {}\n"
                           "const char *hsc_version(void) { return \"fixture\"; }\n"
                           "int main(void) { return hid_init(); }\n")
         hid_source = cls.directory / "hid.c"

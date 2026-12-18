@@ -122,13 +122,13 @@ final class AppDefaultsTests: XCTestCase {
         XCTAssertEqual(AppDefaults.validatedUpdateInterval("invalid"), 600)
         XCTAssertEqual(AppDefaults.validatedUpdateInterval(true), 600)
         XCTAssertEqual(AppDefaults.validatedUpdateInterval(60.4), 60)
-        XCTAssertEqual(AppDefaults.testProfiles, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10])
+        XCTAssertEqual(AppDefaults.testProfiles, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         for profile in AppDefaults.testProfiles {
             XCTAssertEqual(AppDefaults.validatedTestProfile(profile), profile)
         }
         XCTAssertEqual(AppDefaults.validatedTestProfile(8.0), 8)
         XCTAssertEqual(AppDefaults.validatedTestProfile(10.0), 10)
-        for value: Any in [-1, 9, 11, Int.max, 2.5, 8.5, 10.5, Double.nan, "7", "8", "10", true] {
+        for value: Any in [-1, 11, Int.max, 2.5, 8.5, 10.5, Double.nan, "7", "8", "10", true] {
             XCTAssertEqual(AppDefaults.validatedTestProfile(value), 0)
         }
     }

@@ -20,7 +20,7 @@ import XCTest
             session.profile = profile
             XCTAssertEqual(session.profile, profile)
         }
-        for profile in [-1, 9, 11, Int.max] {
+        for profile in [-1, 11, Int.max] {
             session.profile = 7
             session.profile = profile
             XCTAssertEqual(session.profile, 0)
