@@ -7,6 +7,8 @@ nonisolated enum HeadsetOperation: String, Sendable {
     case chatmix = "Chatmix"
     case sidetone = "Sidetone"
     case headsetVolume = "Headset volume"
+    case microphoneVolume = "Microphone Volume"
+    case volumeLimiter = "Volume Limiter"
     case microphone = "Microphone"
     case boomMicrophone = "Boom mic"
     case equalizer = "Equalizer"

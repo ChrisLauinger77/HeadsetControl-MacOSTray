@@ -45,6 +45,8 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
         var chatmixResult: Result<Int, HeadsetFailure>?
         var sidetoneResult: Result<HeadsetSidetone, HeadsetFailure>?
         var headsetVolumeResult: Result<HeadsetVolume, HeadsetFailure>?
+        var microphoneVolumeResult: Result<Int, HeadsetFailure>?
+        var volumeLimiterResult: Result<Bool, HeadsetFailure>?
         var microphoneMuted: Result<Bool, HeadsetFailure>?
         var microphoneAttached: Result<Bool, HeadsetFailure>?
         var equalizerPresets: Result<[HeadsetEqualizerPreset], HeadsetFailure>?
@@ -99,6 +101,25 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
                 headsetVolumeResult = .failure(.init(operation: .headsetVolume, kind: .native(code.rawValue)))
             }
         }
+        let readableCapabilities = hsc_get_readable_capabilities(handle)
+        if hsc_supports(handle, HSC_CAP_MICROPHONE_VOLUME),
+           readableCapabilities & (1 << HSC_CAP_MICROPHONE_VOLUME.rawValue) != 0 {
+            var volume: UInt8 = 0
+            let code = hsc_get_mic_volume(handle, &volume)
+            if code == HSC_RESULT_OK {
+                microphoneVolumeResult = (0...128).contains(Int(volume)) ? .success(Int(volume))
+                    : .failure(.init(operation: .microphoneVolume, kind: .invalidResponse("Microphone volume \(volume)")))
+            } else {
+                microphoneVolumeResult = .failure(.init(operation: .microphoneVolume, kind: .native(code.rawValue)))
+            }
+        }
+        if hsc_supports(handle, HSC_CAP_VOLUME_LIMITER),
+           readableCapabilities & (1 << HSC_CAP_VOLUME_LIMITER.rawValue) != 0 {
+            var enabled = false
+            let code = hsc_get_volume_limiter(handle, &enabled)
+            volumeLimiterResult = code == HSC_RESULT_OK ? .success(enabled)
+                : .failure(.init(operation: .volumeLimiter, kind: .native(code.rawValue)))
+        }
         if hsc_supports(handle, HeadsetCapability.microphoneMuteStatus.rawValue) {
             var status = hsc_mic_mute_status_t()
             let code = hsc_get_mic_mute_status(handle, &status)
@@ -152,6 +173,8 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
             sidetoneMode: sidetoneMode,
             sidetone: sidetoneResult,
             headsetVolume: headsetVolumeResult,
+            microphoneVolume: microphoneVolumeResult,
+            volumeLimiter: volumeLimiterResult,
             microphoneMuted: microphoneMuted,
             microphoneAttached: microphoneAttached,
             equalizerPresets: equalizerPresets,

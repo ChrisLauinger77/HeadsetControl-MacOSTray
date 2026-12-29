@@ -322,7 +322,9 @@ import XCTest
         let result = await withCheckedContinuation { continuation in
             HeadsetIOWorker.shared.enqueue { continuation.resume(returning: service.fetchDevices(testProfile: 7)) }
         }
-        let device = try XCTUnwrap(result.get().first)
+        var device = try XCTUnwrap(result.get().first)
+        if capability.rawValue == HeadsetCapability.microphoneVolume.rawValue { device.microphoneVolume = nil }
+        if capability.rawValue == HeadsetCapability.volumeLimiter.rawValue { device.volumeLimiter = nil }
         XCTAssertTrue(device.capabilities.contains(capability.legacyCapabilityString))
         let provider = RecordingHeadsetProvider()
         let executor = ManualHeadsetExecutor()
@@ -500,6 +502,158 @@ import XCTest
 
             appDelegate.menuNeedsUpdate(menu)
             XCTAssertTrue(executor.jobs.isEmpty, "Permanent failure \(permanentFailure.kind) must not auto-retry on menu open")
+        }
+    }
+
+    func testReadableMicrophoneVolumeAndVolumeLimiterShowCurrentValuesAndCheckmarks() async throws {
+        let executor = ManualHeadsetExecutor()
+        let provider = RecordingHeadsetProvider()
+        let appDelegate = AppDelegate(headsetController: HeadsetController(provider: provider, executor: executor))
+        let usb = HeadsetUSBID(vendor: 0x1038, product: 0x2232)
+        provider.devices = [HeadsetDevice(
+            usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+            capabilities: ["CAP_VOLUME_LIMITER", "CAP_MICROPHONE_VOLUME"],
+            microphoneVolume: .success(128),
+            volumeLimiter: .success(true),
+            target: .physical(usb, attachmentID: 1)
+        )]
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let menu = NSMenu()
+        appDelegate.rebuildMenu(menu)
+
+        let limiterItem = try XCTUnwrap(menu.items.first { $0.title == "\(localized("Volume Limiter")): \(localized("On"))" })
+        let limiterStates = try XCTUnwrap(limiterItem.submenu?.items).map { ($0.title, $0.state) }
+        XCTAssertEqual(limiterStates.map(\.0), [localized("Off"), localized("On")])
+        XCTAssertEqual(limiterStates.map(\.1), [.off, .on])
+
+        let micItem = try XCTUnwrap(menu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("Maximum"))" })
+        let micStates = try XCTUnwrap(micItem.submenu?.items).map { ($0.title, $0.state) }
+        XCTAssertEqual(micStates.first { $0.0 == localized("Maximum") }?.1, .on)
+        XCTAssertEqual(micStates.first { $0.0 == localized("Off") }?.1, .off)
+
+        // Fallback N/128 title when reading doesn't map to any configured preset step.
+        provider.devices[0].microphoneVolume = .success(16)
+        UserDefaults.standard.set(0, forKey: "microphoneVolumeOff")
+        UserDefaults.standard.set(32, forKey: "microphoneVolumeLow")
+        UserDefaults.standard.set(64, forKey: "microphoneVolumeMid")
+        UserDefaults.standard.set(96, forKey: "microphoneVolumeHigh")
+        UserDefaults.standard.set(128, forKey: "microphoneVolumeMax")
+        defer { AppDefaults.microphoneVolumeKeys.forEach { UserDefaults.standard.removeObject(forKey: $0) } }
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let fallbackMenu = NSMenu()
+        appDelegate.rebuildMenu(fallbackMenu)
+        XCTAssertNotNil(fallbackMenu.items.first { $0.title == "\(localized("Microphone Volume")): 16/128" })
+
+        // Step-based match: preset 100 maps to step 12 (96/128), so reading 96 checks High.
+        UserDefaults.standard.set(100, forKey: "microphoneVolumeHigh")
+        provider.devices[0].microphoneVolume = .success(96)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let stepMenu = NSMenu()
+        appDelegate.rebuildMenu(stepMenu)
+        let stepMicItem = try XCTUnwrap(stepMenu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("High"))" })
+        XCTAssertEqual(stepMicItem.submenu?.items.first { $0.title == localized("High") }?.state, .on)
+
+        // Two presets collapsing onto the same step (120 and 128 -> step 15):
+        // exact match wins for 128; non-exact value on step 15 picks the first preset (High).
+        UserDefaults.standard.set(120, forKey: "microphoneVolumeHigh")
+        UserDefaults.standard.set(128, forKey: "microphoneVolumeMax")
+        provider.devices[0].microphoneVolume = .success(128)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let exactMaxMenu = NSMenu()
+        appDelegate.rebuildMenu(exactMaxMenu)
+        let exactMaxItem = try XCTUnwrap(exactMaxMenu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("Maximum"))" })
+        XCTAssertEqual(exactMaxItem.submenu?.items.first { $0.title == localized("Maximum") }?.state, .on)
+        XCTAssertEqual(exactMaxItem.submenu?.items.first { $0.title == localized("High") }?.state, .off)
+
+        provider.devices[0].microphoneVolume = .success(124)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let collisionMenu = NSMenu()
+        appDelegate.rebuildMenu(collisionMenu)
+        let collisionItem = try XCTUnwrap(collisionMenu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("High"))" })
+        XCTAssertEqual(collisionItem.submenu?.items.first { $0.title == localized("High") }?.state, .on)
+        XCTAssertEqual(collisionItem.submenu?.items.first { $0.title == localized("Maximum") }?.state, .off)
+
+        // Two presets with identical values (High and Maximum both 128):
+        // only the first matched preset receives the checkmark.
+        UserDefaults.standard.set(128, forKey: "microphoneVolumeHigh")
+        UserDefaults.standard.set(128, forKey: "microphoneVolumeMax")
+        provider.devices[0].microphoneVolume = .success(128)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let duplicateMenu = NSMenu()
+        appDelegate.rebuildMenu(duplicateMenu)
+        let duplicateItem = try XCTUnwrap(duplicateMenu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("High"))" })
+        XCTAssertEqual(duplicateItem.submenu?.items.first { $0.title == localized("High") }?.state, .on)
+        XCTAssertEqual(duplicateItem.submenu?.items.first { $0.title == localized("Maximum") }?.state, .off)
+    }
+
+    func testPostCommandRefreshRunsOnlyForReadableSettings() async throws {
+        let executor = ManualHeadsetExecutor()
+        let provider = RecordingHeadsetProvider()
+        let controller = HeadsetController(provider: provider, executor: executor)
+        let usb = HeadsetUSBID(vendor: 0x1038, product: 0x2232)
+        let target = HeadsetTarget.physical(usb, attachmentID: 1)
+
+        // Device with readable microphoneVolume, write-only volumeLimiter.
+        provider.devices = [HeadsetDevice(
+            usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+            capabilities: ["CAP_MICROPHONE_VOLUME", "CAP_VOLUME_LIMITER"],
+            microphoneVolume: .success(64),
+            target: target
+        )]
+        controller.refresh(testProfile: 0)
+        executor.runNext()
+        await drainResults()
+        XCTAssertEqual(provider.profiles.count, 1)
+
+        var micResult: Result<Void, HeadsetFailure>?
+        controller.perform(.microphoneVolume(96), on: target, testProfile: 0) { micResult = $0 }
+        executor.runNext()
+        await drainResults()
+        XCTAssertNoThrow(try micResult?.get())
+        XCTAssertEqual(executor.jobs.count, 1, "Readable microphoneVolume should refresh after command")
+        executor.runNext()
+        await drainResults()
+        XCTAssertEqual(provider.profiles.count, 2)
+
+        var limiterResult: Result<Void, HeadsetFailure>?
+        controller.perform(.volumeLimiter(true), on: target, testProfile: 0) { limiterResult = $0 }
+        executor.runNext()
+        await drainResults()
+        XCTAssertNoThrow(try limiterResult?.get())
+        XCTAssertTrue(executor.jobs.isEmpty, "Write-only volumeLimiter must not trigger refresh after command")
+    }
+
+    func testNewOperationKeysAndValueFormatAreLocalized() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        func strings(for language: String) throws -> [String: String] {
+            let url = repoRoot.appendingPathComponent("HeadsetControl-MacOSTray/\(language).lproj/Localizable.strings")
+            let dict = try XCTUnwrap(NSDictionary(contentsOf: url) as? [String: String], "Failed to read \(language) Localizable.strings")
+            return dict
+        }
+
+        let en = try strings(for: "en")
+        XCTAssertEqual(en["%@: %@"], "%@: %@")
+        let expectedFormats = ["de": "%@: %@", "es": "%@: %@", "fr": "%@ : %@"]
+        let operations: [HeadsetOperation] = [.microphoneVolume, .volumeLimiter]
+        for (language, format) in expectedFormats {
+            let table = try strings(for: language)
+            XCTAssertEqual(table["%@: %@"], format, "Unexpected value format for \(language)")
+            for operation in operations {
+                let translated = try XCTUnwrap(table[operation.rawValue], "Missing \(operation.rawValue) in \(language)")
+                XCTAssertNotEqual(translated, operation.rawValue, "\(operation.rawValue) should be translated in \(language)")
+            }
         }
     }
 

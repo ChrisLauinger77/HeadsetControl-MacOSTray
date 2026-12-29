@@ -601,11 +601,14 @@ import UserNotifications
 
     @discardableResult
     private func addChoiceMenu(to menu: NSMenu, title: String, options: [(String, Int)], action: Selector,
-                               target: HeadsetTarget?, deviceName: String) -> NSMenu {
+                               target: HeadsetTarget?, deviceName: String, selectedValue: Int? = nil,
+                               selectedIndex: Int? = nil) -> NSMenu {
         let submenu = NSMenu(title: title)
-        for (optionTitle, value) in options {
+        for (index, (optionTitle, value)) in options.enumerated() {
             let item = NSMenuItem(title: optionTitle, action: target == nil ? nil : action, keyEquivalent: "")
             item.target = self
+            let isSelected = selectedIndex.map { $0 == index } ?? (selectedValue != nil && selectedValue == value)
+            item.state = isSelected ? .on : .off
             item.representedObject = HeadsetMenuAction(target: target, value: value, deviceName: deviceName)
             submenu.addItem(item)
         }
@@ -895,8 +898,17 @@ import UserNotifications
                             addChoiceMenu(to: menu, title: title, options: options,
                                           action: #selector(setMicrophoneMuteLedBrightness(_:)), target: controlTarget, deviceName: deviceName)
                         case "CAP_VOLUME_LIMITER":
-                            addChoiceMenu(to: menu, title: title, options: onOffOptions,
-                                          action: #selector(setVolumeLimiter(_:)), target: controlTarget, deviceName: deviceName)
+                            var menuTitle = title
+                            var selectedValue: Int?
+                            if let reading = device["volumeLimiter"] as? Result<Bool, HeadsetFailure>,
+                               case .success(let enabled) = reading {
+                                let state = enabled ? NSLocalizedString("On", comment: "Control on") : NSLocalizedString("Off", comment: "Control off")
+                                menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, state)
+                                selectedValue = enabled ? 1 : 0
+                            }
+                            addChoiceMenu(to: menu, title: menuTitle, options: onOffOptions,
+                                          action: #selector(setVolumeLimiter(_:)), target: controlTarget, deviceName: deviceName,
+                                          selectedValue: selectedValue)
                         case "CAP_NOISE_FILTER":
                             let options = [(NSLocalizedString("Off", comment: "Noise filter off"), 0),
                                            (NSLocalizedString("Low", comment: "Low noise filtering"), 1),
@@ -904,8 +916,28 @@ import UserNotifications
                             addChoiceMenu(to: menu, title: title, options: options,
                                           action: #selector(setNoiseFilter(_:)), target: controlTarget, deviceName: deviceName)
                         case "CAP_MICROPHONE_VOLUME":
-                            addChoiceMenu(to: menu, title: title, options: microphoneVolumeLevelsFromSettings,
-                                          action: #selector(setMicrophoneVolume(_:)), target: controlTarget, deviceName: deviceName)
+                            let options = microphoneVolumeLevelsFromSettings
+                            var menuTitle = title
+                            var selectedIndex: Int?
+                            if let reading = device["microphoneVolume"] as? Result<Int, HeadsetFailure>,
+                               case .success(let volume) = reading {
+                                // HeadsetControl reports microphone volume on a 0...128 scale,
+                                // while Nova 5 quantizes it into 16 steps (volume / 8, capped at 15).
+                                // Exact match always wins; otherwise match by that quantized step,
+                                // picking the first configured preset on collision.
+                                let step = min(max(volume, 0) / 8, 15)
+                                if let index = options.firstIndex(where: { $0.1 == volume })
+                                    ?? options.firstIndex(where: { min(max($0.1, 0) / 8, 15) == step }) {
+                                    selectedIndex = index
+                                    menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, options[index].0)
+                                } else {
+                                    let formattedLevel = String(format: NSLocalizedString("%d/128", comment: "Level out of 128"), volume)
+                                    menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, formattedLevel)
+                                }
+                            }
+                            addChoiceMenu(to: menu, title: menuTitle, options: options,
+                                          action: #selector(setMicrophoneVolume(_:)), target: controlTarget, deviceName: deviceName,
+                                          selectedIndex: selectedIndex)
                         case "CAP_SIDETONE":
                             addSidetoneMenu(to: menu, title: title, target: controlTarget, deviceName: deviceName,
                                             mode: device["sidetoneMode"] as? HeadsetSidetoneMode ?? .unknown,
