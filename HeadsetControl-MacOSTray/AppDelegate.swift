@@ -627,8 +627,10 @@ import UserNotifications
         switch reading {
         case .success(let status):
             selected = binary ? (status.level == 0 ? 0 : 1) : status.matchingPresetIndex(in: presets.map { $0.1 })
-            if selected == nil {
-                menuTitle = String(format: NSLocalizedString("Sidetone: %@", comment: "Sidetone level between configured presets"), status.levelText)
+            if let selected {
+                menuTitle = String(format: NSLocalizedString("Sidetone: %@", comment: "Sidetone current value"), presets[selected].0)
+            } else {
+                menuTitle = String(format: NSLocalizedString("Sidetone: %@", comment: "Sidetone current value"), status.levelText)
             }
         case .failure(let error):
             if binary {
