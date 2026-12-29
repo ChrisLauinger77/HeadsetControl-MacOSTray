@@ -586,7 +586,7 @@ import UserNotifications
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard !stopping else { menu.removeAllItems(); return }
         if let lastRequestedProfile, lastRequestedProfile != currentTestProfile { updateStatusItem() }
-        else { headsetController.refreshIfNeeded(testProfile: currentTestProfile, retryOnFailure: trackingMenu == nil && !telemetryFailures.isEmpty) }
+        else { headsetController.refreshIfNeeded(testProfile: currentTestProfile, retryOnFailure: trackingMenu == nil && telemetryFailures.contains(where: \.isRetryableOnMenuOpen)) }
         rebuildMenu(menu)
     }
 

@@ -30,6 +30,12 @@ nonisolated struct HeadsetFailure: Error, Equatable, Sendable {
     let operation: HeadsetOperation
     let kind: Kind
     var isCancelled: Bool { kind == .cancelled }
+    var isRetryableOnMenuOpen: Bool {
+        switch kind {
+        case .native(-3), .native(-4): return true // Device offline, Timed out
+        default: return false
+        }
+    }
 
     var message: String {
         let reason: String
