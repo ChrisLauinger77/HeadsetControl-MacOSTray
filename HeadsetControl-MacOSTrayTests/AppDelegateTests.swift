@@ -325,6 +325,8 @@ import XCTest
         var device = try XCTUnwrap(result.get().first)
         if capability.rawValue == HeadsetCapability.microphoneVolume.rawValue { device.microphoneVolume = nil }
         if capability.rawValue == HeadsetCapability.volumeLimiter.rawValue { device.volumeLimiter = nil }
+        if capability.rawValue == HeadsetCapability.microphoneMuteLedBrightness.rawValue { device.micMuteLedBrightness = nil }
+        if capability.rawValue == HeadsetCapability.inactiveTime.rawValue { device.inactiveTime = nil }
         XCTAssertTrue(device.capabilities.contains(capability.legacyCapabilityString))
         let provider = RecordingHeadsetProvider()
         let executor = ManualHeadsetExecutor()
@@ -646,7 +648,7 @@ import XCTest
         let en = try strings(for: "en")
         XCTAssertEqual(en["%@: %@"], "%@: %@")
         let expectedFormats = ["de": "%@: %@", "es": "%@: %@", "fr": "%@ : %@"]
-        let operations: [HeadsetOperation] = [.microphoneVolume, .volumeLimiter]
+        let operations: [HeadsetOperation] = [.microphoneVolume, .volumeLimiter, .inactiveTime, .micMuteLedBrightness]
         for (language, format) in expectedFormats {
             let table = try strings(for: language)
             XCTAssertEqual(table["%@: %@"], format, "Unexpected value format for \(language)")
@@ -655,6 +657,42 @@ import XCTest
                 XCTAssertNotEqual(translated, operation.rawValue, "\(operation.rawValue) should be translated in \(language)")
             }
         }
+    }
+
+    func testReadableInactiveTimeAndMuteLedShowValuesAndCheckmarks() async throws {
+        let executor = ManualHeadsetExecutor()
+        let provider = RecordingHeadsetProvider()
+        let appDelegate = AppDelegate(headsetController: HeadsetController(provider: provider, executor: executor))
+        let usb = HeadsetUSBID(vendor: 0x1038, product: 0x2232)
+        provider.devices = [HeadsetDevice(
+            usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+            capabilities: ["CAP_INACTIVE_TIME", "CAP_MICROPHONE_MUTE_LED_BRIGHTNESS"],
+            inactiveTime: .success(30),
+            micMuteLedBrightness: .success(1),
+            target: .physical(usb, attachmentID: 1)
+        )]
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let menu = NSMenu()
+        appDelegate.rebuildMenu(menu)
+
+        let inactiveItem = try XCTUnwrap(menu.items.first { $0.title == "\(localized("Inactive Time")): \(localized("30 Minutes"))" })
+        XCTAssertEqual(inactiveItem.submenu?.items.first { $0.title == localized("30 Minutes") }?.state, .on)
+        XCTAssertEqual(inactiveItem.submenu?.items.first { $0.title == localized("15 Minutes") }?.state, .off)
+
+        let ledItem = try XCTUnwrap(menu.items.first { $0.title == "\(localized("Mic Mute LED Brightness")): \(localized("Low"))" })
+        XCTAssertEqual(ledItem.submenu?.items.first { $0.title == localized("Low") }?.state, .on)
+        XCTAssertEqual(ledItem.submenu?.items.first { $0.title == localized("High") }?.state, .off)
+
+        // Inactive time outside the configured preset list still displays honestly.
+        provider.devices[0].inactiveTime = .success(22)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let customMenu = NSMenu()
+        appDelegate.rebuildMenu(customMenu)
+        XCTAssertNotNil(customMenu.items.first { $0.title == "\(localized("Inactive Time")): 22" })
     }
 
     func testMenuFiltersAndSortsInactiveTimeOptionsFromSettings() async throws {
