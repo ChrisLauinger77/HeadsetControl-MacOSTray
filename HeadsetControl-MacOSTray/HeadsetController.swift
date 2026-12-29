@@ -53,10 +53,12 @@ import Foundation
 
     // Menu opening shares existing work; it must not create a perpetual
     // followup as AppKit repeatedly asks for menu updates during tracking.
-    func refreshIfNeeded(testProfile: Int) {
+    func refreshIfNeeded(testProfile: Int, retryOnFailure: Bool = false) {
         guard !stopped else { return }
         if profile == testProfile {
-            guard snapshotState != .fresh && snapshotState != .empty else { return }
+            if !retryOnFailure {
+                guard snapshotState != .fresh && snapshotState != .empty else { return }
+            }
             guard !refreshInFlight, recoveryTask == nil else { return }
         }
         refresh(testProfile: testProfile)
