@@ -895,8 +895,18 @@ import UserNotifications
                                            (NSLocalizedString("Low", comment: "Low mute LED brightness"), 1),
                                            (NSLocalizedString("Medium", comment: "Medium mute LED brightness"), 2),
                                            (NSLocalizedString("High", comment: "High mute LED brightness"), 3)]
-                            addChoiceMenu(to: menu, title: title, options: options,
-                                          action: #selector(setMicrophoneMuteLedBrightness(_:)), target: controlTarget, deviceName: deviceName)
+                            var menuTitle = title
+                            var selectedValue: Int?
+                            if let reading = device["micMuteLedBrightness"] as? Result<Int, HeadsetFailure>,
+                               case .success(let level) = reading {
+                                selectedValue = level
+                                if let label = options.first(where: { $0.1 == level })?.0 {
+                                    menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, label)
+                                }
+                            }
+                            addChoiceMenu(to: menu, title: menuTitle, options: options,
+                                          action: #selector(setMicrophoneMuteLedBrightness(_:)), target: controlTarget, deviceName: deviceName,
+                                          selectedValue: selectedValue)
                         case "CAP_VOLUME_LIMITER":
                             var menuTitle = title
                             var selectedValue: Int?
@@ -979,17 +989,28 @@ import UserNotifications
                         case "CAP_INACTIVE_TIME":
                             let inactiveTimeMenu = NSMenu(title: NSLocalizedString("Inactive Time", comment: "Inactive Time capability"))
                             let selectedMinutes = inactiveTimeMinutesFromSettings
+                            let currentMinutes: Int? = {
+                                if let reading = device["inactiveTime"] as? Result<Int, HeadsetFailure>,
+                                   case .success(let value) = reading { return value }
+                                return nil
+                            }()
                             let inactiveOptions = [(NSLocalizedString("Off", comment: "Inactive Time off option"), 0)] + selectedMinutes.map {
                                 (inactiveTimeLabel(for: $0), $0)
                             }
                             for (optionTitle, optionValue) in inactiveOptions {
                                 let item = NSMenuItem(title: optionTitle, action: #selector(setInactiveTime(_:)), keyEquivalent: "")
                                 item.target = self
+                                item.state = (currentMinutes == optionValue) ? .on : .off
                                 item.representedObject = HeadsetMenuAction(target: controlTarget, value: optionValue, deviceName: deviceName)
                                 if controlTarget == nil { item.action = nil }
                                 inactiveTimeMenu.addItem(item)
                             }
-                            let inactiveTimeMenuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                            let menuTitle: String = {
+                                guard let currentMinutes else { return title }
+                                let label = currentMinutes == 0 ? NSLocalizedString("Off", comment: "Inactive Time off option") : inactiveTimeLabel(for: currentMinutes)
+                                return String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, label)
+                            }()
+                            let inactiveTimeMenuItem = NSMenuItem(title: menuTitle, action: nil, keyEquivalent: "")
                             menu.addItem(inactiveTimeMenuItem)
                             menu.setSubmenu(inactiveTimeMenu, for: inactiveTimeMenuItem)
                         case "CAP_EQUALIZER_PRESET":

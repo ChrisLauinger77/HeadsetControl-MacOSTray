@@ -233,6 +233,14 @@ import Foundation
                         if self.snapshot.devices?.contains(where: { $0.target == target && $0.volumeLimiter != nil }) == true {
                             self.refresh(testProfile: testProfile)
                         }
+                    case .inactiveTime:
+                        if self.snapshot.devices?.contains(where: { $0.target == target && $0.inactiveTime != nil }) == true {
+                            self.refresh(testProfile: testProfile)
+                        }
+                    case .microphoneMuteLedBrightness:
+                        if self.snapshot.devices?.contains(where: { $0.target == target && $0.micMuteLedBrightness != nil }) == true {
+                            self.refresh(testProfile: testProfile)
+                        }
                     default: break
                     }
                 }

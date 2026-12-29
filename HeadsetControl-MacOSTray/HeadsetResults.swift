@@ -9,6 +9,8 @@ nonisolated enum HeadsetOperation: String, Sendable {
     case headsetVolume = "Headset volume"
     case microphoneVolume = "Microphone Volume"
     case volumeLimiter = "Volume Limiter"
+    case inactiveTime = "Inactive Time"
+    case micMuteLedBrightness = "Mic Mute LED Brightness"
     case microphone = "Microphone"
     case boomMicrophone = "Boom mic"
     case equalizer = "Equalizer"
