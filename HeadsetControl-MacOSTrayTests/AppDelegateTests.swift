@@ -441,11 +441,60 @@ import XCTest
         XCTAssertEqual(menu.items.map { $0.title }, [
             localized("No devices found"),
             "",
+            localized("Refresh"),
             localized("Settings..."),
             localized("Quit")
         ])
-        XCTAssertEqual(menu.items[2].action, #selector(AppDelegate.openSettings))
-        XCTAssertEqual(menu.items[3].action, #selector(NSApplication.terminate(_:)))
+        XCTAssertEqual(menu.items[2].action, #selector(AppDelegate.handleRefreshNotification))
+        XCTAssertEqual(menu.items[3].action, #selector(AppDelegate.openSettings))
+        XCTAssertEqual(menu.items[4].action, #selector(NSApplication.terminate(_:)))
+    }
+
+    func testMenuNeedsUpdateAutoRetriesOnlyTransientTelemetryFailures() async {
+        let executor = ManualHeadsetExecutor()
+        let provider = RecordingHeadsetProvider()
+        let appDelegate = AppDelegate(headsetController: HeadsetController(provider: provider, executor: executor))
+        let usb = HeadsetUSBID(vendor: 0x1038, product: 0x2232)
+        let menu = NSMenu()
+
+        // Transient offline error (-3) should trigger one retry when opening the menu.
+        provider.devices = [HeadsetDevice(
+            usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+            capabilities: [], battery: .failure(.init(operation: .battery, kind: .native(-3))),
+            target: .physical(usb, attachmentID: 1)
+        )]
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        XCTAssertEqual(provider.profiles.count, 1)
+
+        appDelegate.menuNeedsUpdate(menu)
+        XCTAssertEqual(executor.jobs.count, 1, "Device offline (-3) should schedule a refresh on menu open")
+        appDelegate.menuNeedsUpdate(menu)
+        XCTAssertEqual(executor.jobs.count, 1, "In-flight refresh must prevent duplicate retries")
+        executor.runNext()
+        await drainResults()
+        XCTAssertEqual(provider.profiles.count, 2)
+
+        // Permanent errors must NOT trigger a refresh on every menu open.
+        for permanentFailure in [
+            HeadsetFailure(operation: .equalizer, kind: .invalidResponse("Parametric EQ layout")),
+            HeadsetFailure(operation: .sidetone, kind: .native(-2))
+        ] {
+            let before = provider.profiles.count
+            provider.devices = [HeadsetDevice(
+                usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+                capabilities: [], battery: .failure(permanentFailure),
+                target: .physical(usb, attachmentID: 1)
+            )]
+            appDelegate.updateStatusItem()
+            executor.runNext()
+            await drainResults()
+            XCTAssertEqual(provider.profiles.count, before + 1)
+
+            appDelegate.menuNeedsUpdate(menu)
+            XCTAssertTrue(executor.jobs.isEmpty, "Permanent failure \(permanentFailure.kind) must not auto-retry on menu open")
+        }
     }
 
     func testMenuFiltersAndSortsInactiveTimeOptionsFromSettings() async throws {
