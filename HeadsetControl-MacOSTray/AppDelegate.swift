@@ -753,7 +753,8 @@ import UserNotifications
                let preset = presets.first(where: { $0.index == activeIndex }) {
                 activeLabel = preset.name ?? AppDefaults.presetName(index: activeIndex, fallbackNames: fallbackNames)
             } else {
-                activeLabel = AppDefaults.presetName(index: activeIndex, fallbackNames: fallbackNames)
+                // Do not map configured fallback names onto indices absent from native metadata.
+                activeLabel = "\(activeIndex)"
             }
             menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), baseTitle, activeLabel)
         case .custom:

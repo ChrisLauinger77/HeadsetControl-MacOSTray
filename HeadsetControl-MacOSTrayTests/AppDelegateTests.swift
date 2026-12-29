@@ -1516,6 +1516,23 @@ import XCTest
         let customStates = try XCTUnwrap(customItem.submenu?.items).filter { $0.representedObject is HeadsetMenuAction }
         XCTAssertTrue(customStates.allSatisfy { $0.state == .off })
 
+        // Missing/empty native preset metadata must NOT apply user-configured fallback names.
+        let previousNames = UserDefaults.standard.string(forKey: "equalizerPresets")
+        UserDefaults.standard.set("Game, Music, Voice", forKey: "equalizerPresets")
+        defer {
+            if let previousNames { UserDefaults.standard.set(previousNames, forKey: "equalizerPresets") }
+            else { UserDefaults.standard.removeObject(forKey: "equalizerPresets") }
+        }
+        provider.devices[0].equalizerPresets = .success([])
+        provider.devices[0].equalizerPreset = .success(.preset(2))
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let unadvertisedMenu = NSMenu()
+        appDelegate.rebuildMenu(unadvertisedMenu)
+        XCTAssertNotNil(unadvertisedMenu.items.first { $0.title == "\(localized("Equalizer")): 2" })
+        XCTAssertNil(unadvertisedMenu.items.first { $0.title == "\(localized("Equalizer")): Voice" })
+
         // Timeout (-4) on EQ preset read still surfaces as a failure and leaves title plain.
         let timeoutFailure = HeadsetFailure(operation: .equalizerPreset, kind: .native(-4))
         provider.devices[0].equalizerPreset = .failure(timeoutFailure)
