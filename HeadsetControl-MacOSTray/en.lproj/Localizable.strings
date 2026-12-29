@@ -210,3 +210,4 @@
 "Colors offered in the Lights menu on headsets that support them. Choosing one also turns the lights on; black may turn them off." = "Colors offered in the Lights menu on headsets that support them. Choosing one also turns the lights on; black may turn them off.";
 "Color %d:" = "Color %d:";
 "%@: %@" = "%@: %@";
+"Custom" = "Custom";

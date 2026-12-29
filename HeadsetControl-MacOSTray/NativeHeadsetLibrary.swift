@@ -47,9 +47,12 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
         var headsetVolumeResult: Result<HeadsetVolume, HeadsetFailure>?
         var microphoneVolumeResult: Result<Int, HeadsetFailure>?
         var volumeLimiterResult: Result<Bool, HeadsetFailure>?
+        var inactiveTimeResult: Result<Int, HeadsetFailure>?
+        var micMuteLedBrightnessResult: Result<Int, HeadsetFailure>?
         var microphoneMuted: Result<Bool, HeadsetFailure>?
         var microphoneAttached: Result<Bool, HeadsetFailure>?
         var equalizerPresets: Result<[HeadsetEqualizerPreset], HeadsetFailure>?
+        var equalizerPresetResult: Result<HeadsetEqualizerPresetSelection, HeadsetFailure>?
         let equalizerInfo = hsc_supports(handle, HSC_CAP_EQUALIZER) ? readGraphicInfo(handle) : nil
         let parametricInfo = hsc_supports(handle, HSC_CAP_PARAMETRIC_EQUALIZER) ? readParametricInfo(handle) : nil
         if hsc_supports(handle, HSC_CAP_BATTERY_STATUS) {
@@ -120,6 +123,24 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
             volumeLimiterResult = code == HSC_RESULT_OK ? .success(enabled)
                 : .failure(.init(operation: .volumeLimiter, kind: .native(code.rawValue)))
         }
+        if hsc_supports(handle, HSC_CAP_INACTIVE_TIME),
+           readableCapabilities & (1 << HSC_CAP_INACTIVE_TIME.rawValue) != 0 {
+            var minutes: UInt8 = 0
+            let code = hsc_get_inactive_time(handle, &minutes)
+            inactiveTimeResult = code == HSC_RESULT_OK ? .success(Int(minutes))
+                : .failure(.init(operation: .inactiveTime, kind: .native(code.rawValue)))
+        }
+        if hsc_supports(handle, HSC_CAP_MICROPHONE_MUTE_LED_BRIGHTNESS),
+           readableCapabilities & (1 << HSC_CAP_MICROPHONE_MUTE_LED_BRIGHTNESS.rawValue) != 0 {
+            var brightness: UInt8 = 0
+            let code = hsc_get_mic_mute_led_brightness(handle, &brightness)
+            if code == HSC_RESULT_OK {
+                micMuteLedBrightnessResult = (0...3).contains(Int(brightness)) ? .success(Int(brightness))
+                    : .failure(.init(operation: .micMuteLedBrightness, kind: .invalidResponse("Mute LED brightness \(brightness)")))
+            } else {
+                micMuteLedBrightnessResult = .failure(.init(operation: .micMuteLedBrightness, kind: .native(code.rawValue)))
+            }
+        }
         if hsc_supports(handle, HeadsetCapability.microphoneMuteStatus.rawValue) {
             var status = hsc_mic_mute_status_t()
             let code = hsc_get_mic_mute_status(handle, &status)
@@ -133,9 +154,25 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
                 : .failure(.init(operation: .boomMicrophone, kind: .native(code.rawValue)))
         }
         if hsc_supports(handle, HSC_CAP_EQUALIZER_PRESET) {
-            equalizerPresets = HeadsetEqualizerPreset.read(count: Int(hsc_get_equalizer_presets_count(handle))) { index in
+            let presetCount = Int(hsc_get_equalizer_presets_count(handle))
+            equalizerPresets = HeadsetEqualizerPreset.read(count: presetCount) { index in
                 guard let name = hsc_get_equalizer_preset_name(handle, Int32(index)) else { return nil }
                 return String(cString: name) // Copy before the owning headset is freed.
+            }
+            if readableCapabilities & (1 << HSC_CAP_EQUALIZER_PRESET.rawValue) != 0 {
+                var activePreset: UInt8 = 0
+                let code = hsc_get_equalizer_preset(handle, &activePreset)
+                if code == HSC_RESULT_OK {
+                    if activePreset == UInt8(HSC_EQUALIZER_PRESET_CUSTOM) {
+                        equalizerPresetResult = .success(.custom)
+                    } else if presetCount > 0 && Int(activePreset) >= presetCount {
+                        equalizerPresetResult = .failure(.init(operation: .equalizerPreset, kind: .invalidResponse("Equalizer preset \(activePreset)")))
+                    } else {
+                        equalizerPresetResult = .success(.preset(Int(activePreset)))
+                    }
+                } else {
+                    equalizerPresetResult = .failure(.init(operation: .equalizerPreset, kind: .native(code.rawValue)))
+                }
             }
             if case .success(let info) = equalizerInfo, case .success(let presets) = equalizerPresets {
                 equalizerPresets = .success(presets.map { preset in
@@ -175,9 +212,12 @@ nonisolated final class NativeHeadsetLibrary: HeadsetLibraryAccess {
             headsetVolume: headsetVolumeResult,
             microphoneVolume: microphoneVolumeResult,
             volumeLimiter: volumeLimiterResult,
+            inactiveTime: inactiveTimeResult,
+            micMuteLedBrightness: micMuteLedBrightnessResult,
             microphoneMuted: microphoneMuted,
             microphoneAttached: microphoneAttached,
             equalizerPresets: equalizerPresets,
+            equalizerPreset: equalizerPresetResult,
             equalizerInfo: equalizerInfo,
             parametricEqualizerInfo: parametricInfo
         )

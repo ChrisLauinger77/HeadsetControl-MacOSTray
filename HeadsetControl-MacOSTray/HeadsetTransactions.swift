@@ -98,9 +98,12 @@ nonisolated struct HeadsetDevice: Sendable {
     var headsetVolume: Result<HeadsetVolume, HeadsetFailure>? = nil
     var microphoneVolume: Result<Int, HeadsetFailure>? = nil
     var volumeLimiter: Result<Bool, HeadsetFailure>? = nil
+    var inactiveTime: Result<Int, HeadsetFailure>? = nil
+    var micMuteLedBrightness: Result<Int, HeadsetFailure>? = nil
     var microphoneMuted: Result<Bool, HeadsetFailure>? = nil
     var microphoneAttached: Result<Bool, HeadsetFailure>? = nil
     var equalizerPresets: Result<[HeadsetEqualizerPreset], HeadsetFailure>? = nil
+    var equalizerPreset: Result<HeadsetEqualizerPresetSelection, HeadsetFailure>? = nil
     var equalizerInfo: Result<GraphicEqualizerInfo, HeadsetFailure>? = nil
     var parametricEqualizerInfo: Result<ParametricEqualizerInfo, HeadsetFailure>? = nil
     var target: HeadsetTarget? = nil
@@ -113,9 +116,12 @@ nonisolated struct HeadsetDevice: Sendable {
         if case .failure(let error) = headsetVolume { result.append(error) }
         if case .failure(let error) = microphoneVolume { result.append(error) }
         if case .failure(let error) = volumeLimiter { result.append(error) }
+        if case .failure(let error) = inactiveTime { result.append(error) }
+        if case .failure(let error) = micMuteLedBrightness { result.append(error) }
         if case .failure(let error) = microphoneMuted { result.append(error) }
         if case .failure(let error) = microphoneAttached { result.append(error) }
         if case .failure(let error) = equalizerPresets { result.append(error) }
+        if case .failure(let error) = equalizerPreset { result.append(error) }
         // Missing optional layout metadata is expected on some devices until
         // an EQ command. It must not turn normal discovery into a recovery loop.
         if case .failure(let error) = equalizerInfo, error.kind != .native(-2) { result.append(error) }
@@ -139,9 +145,12 @@ nonisolated struct HeadsetDevice: Sendable {
         result["headsetVolume"] = headsetVolume
         result["microphoneVolume"] = microphoneVolume
         result["volumeLimiter"] = volumeLimiter
+        result["inactiveTime"] = inactiveTime
+        result["micMuteLedBrightness"] = micMuteLedBrightness
         result["microphoneMuted"] = microphoneMuted
         result["microphoneAttached"] = microphoneAttached
         result["equalizerPresets"] = equalizerPresets
+        result["equalizerPreset"] = equalizerPreset
         result["usbID"] = usbID
         result["equalizerInfo"] = equalizerInfo
         result["parametricEqualizerInfo"] = parametricEqualizerInfo

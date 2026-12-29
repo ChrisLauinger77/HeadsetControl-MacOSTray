@@ -1,4 +1,5 @@
 import AppKit
+import HeadsetControlCLib
 import XCTest
 @testable import HeadsetControl_MacOSTray
 
@@ -325,6 +326,8 @@ import XCTest
         var device = try XCTUnwrap(result.get().first)
         if capability.rawValue == HeadsetCapability.microphoneVolume.rawValue { device.microphoneVolume = nil }
         if capability.rawValue == HeadsetCapability.volumeLimiter.rawValue { device.volumeLimiter = nil }
+        if capability.rawValue == HeadsetCapability.microphoneMuteLedBrightness.rawValue { device.micMuteLedBrightness = nil }
+        if capability.rawValue == HeadsetCapability.inactiveTime.rawValue { device.inactiveTime = nil }
         XCTAssertTrue(device.capabilities.contains(capability.legacyCapabilityString))
         let provider = RecordingHeadsetProvider()
         let executor = ManualHeadsetExecutor()
@@ -646,7 +649,7 @@ import XCTest
         let en = try strings(for: "en")
         XCTAssertEqual(en["%@: %@"], "%@: %@")
         let expectedFormats = ["de": "%@: %@", "es": "%@: %@", "fr": "%@ : %@"]
-        let operations: [HeadsetOperation] = [.microphoneVolume, .volumeLimiter]
+        let operations: [HeadsetOperation] = [.microphoneVolume, .volumeLimiter, .inactiveTime, .micMuteLedBrightness]
         for (language, format) in expectedFormats {
             let table = try strings(for: language)
             XCTAssertEqual(table["%@: %@"], format, "Unexpected value format for \(language)")
@@ -655,6 +658,42 @@ import XCTest
                 XCTAssertNotEqual(translated, operation.rawValue, "\(operation.rawValue) should be translated in \(language)")
             }
         }
+    }
+
+    func testReadableInactiveTimeAndMuteLedShowValuesAndCheckmarks() async throws {
+        let executor = ManualHeadsetExecutor()
+        let provider = RecordingHeadsetProvider()
+        let appDelegate = AppDelegate(headsetController: HeadsetController(provider: provider, executor: executor))
+        let usb = HeadsetUSBID(vendor: 0x1038, product: 0x2232)
+        provider.devices = [HeadsetDevice(
+            usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+            capabilities: ["CAP_INACTIVE_TIME", "CAP_MICROPHONE_MUTE_LED_BRIGHTNESS"],
+            inactiveTime: .success(30),
+            micMuteLedBrightness: .success(1),
+            target: .physical(usb, attachmentID: 1)
+        )]
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let menu = NSMenu()
+        appDelegate.rebuildMenu(menu)
+
+        let inactiveItem = try XCTUnwrap(menu.items.first { $0.title == "\(localized("Inactive Time")): \(localized("30 Minutes"))" })
+        XCTAssertEqual(inactiveItem.submenu?.items.first { $0.title == localized("30 Minutes") }?.state, .on)
+        XCTAssertEqual(inactiveItem.submenu?.items.first { $0.title == localized("15 Minutes") }?.state, .off)
+
+        let ledItem = try XCTUnwrap(menu.items.first { $0.title == "\(localized("Mic Mute LED Brightness")): \(localized("Low"))" })
+        XCTAssertEqual(ledItem.submenu?.items.first { $0.title == localized("Low") }?.state, .on)
+        XCTAssertEqual(ledItem.submenu?.items.first { $0.title == localized("High") }?.state, .off)
+
+        // Inactive time outside the configured preset list still displays honestly.
+        provider.devices[0].inactiveTime = .success(22)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let customMenu = NSMenu()
+        appDelegate.rebuildMenu(customMenu)
+        XCTAssertNotNil(customMenu.items.first { $0.title == "\(localized("Inactive Time")): 22" })
     }
 
     func testMenuFiltersAndSortsInactiveTimeOptionsFromSettings() async throws {
@@ -1393,6 +1432,130 @@ import XCTest
                 executor.finishStop()
                 await drainResults()
             }
+        }
+    }
+
+    func testReadableEqualizerPresetAndCustomSelection() async throws {
+        // Real test device: profile 7 reads preset 2 (Treble Boost) and ignores any connected physical headset.
+        let service = HeadsetControlService()
+        let presetResult = await withCheckedContinuation { continuation in
+            HeadsetIOWorker.shared.enqueue { continuation.resume(returning: service.fetchDevices(testProfile: 7)) }
+        }
+        let defaultDevice = try XCTUnwrap(presetResult.get().first { $0.usbID == .testDevice })
+        XCTAssertEqual(try XCTUnwrap(defaultDevice.equalizerPreset).get(), .preset(2))
+
+        // Profile 11 is outside AppDefaults.testProfiles (0...10), so verify HSC_EQUALIZER_PRESET_CUSTOM directly.
+        let customRaw: (code: hsc_result_t, preset: UInt8) = await withCheckedContinuation { continuation in
+            HeadsetIOWorker.shared.enqueue {
+                let wasEnabled = hsc_is_test_device_enabled()
+                let previousProfile = hsc_get_test_profile()
+                hsc_enable_test_device(true)
+                hsc_set_test_profile(11)
+                defer {
+                    hsc_set_test_profile(previousProfile)
+                    hsc_enable_test_device(wasEnabled)
+                }
+                var handles: UnsafeMutablePointer<hsc_headset_t?>?
+                let count = hsc_discover(&handles)
+                defer { if let handles { hsc_free_headsets(handles, count) } }
+                guard count > 0, let handles else {
+                    continuation.resume(returning: (HSC_RESULT_ERROR, 0))
+                    return
+                }
+                for idx in 0..<Int(count) {
+                    if let h = handles[idx], hsc_get_vendor_id(h) == 0xF00B, hsc_get_product_id(h) == 0xA00C {
+                        var value: UInt8 = 0
+                        let code = hsc_get_equalizer_preset(h, &value)
+                        continuation.resume(returning: (code, value))
+                        return
+                    }
+                }
+                continuation.resume(returning: (HSC_RESULT_ERROR, 0))
+            }
+        }
+        XCTAssertEqual(customRaw.code, HSC_RESULT_OK)
+        XCTAssertEqual(customRaw.preset, UInt8(HSC_EQUALIZER_PRESET_CUSTOM))
+
+        let executor = ManualHeadsetExecutor()
+        let provider = RecordingHeadsetProvider()
+        let appDelegate = AppDelegate(headsetController: HeadsetController(provider: provider, executor: executor))
+        let usb = HeadsetUSBID(vendor: 0x1038, product: 0x2232)
+        let presets: [HeadsetEqualizerPreset] = [
+            .init(index: 0, name: "Flat"),
+            .init(index: 1, name: "Bass"),
+            .init(index: 2, name: "Focus"),
+            .init(index: 3, name: "Smiley")
+        ]
+
+        // Preset 2 active -> "Equalizer: Focus" with only Focus checked.
+        provider.devices = [HeadsetDevice(
+            usbID: usb, name: "Nova 5", vendor: "SteelSeries", product: "Nova 5",
+            capabilities: ["CAP_EQUALIZER_PRESET", "CAP_EQUALIZER"],
+            equalizerPresets: .success(presets),
+            equalizerPreset: .success(.preset(2)),
+            target: .physical(usb, attachmentID: 1)
+        )]
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let presetMenu = NSMenu()
+        appDelegate.rebuildMenu(presetMenu)
+        let presetItem = try XCTUnwrap(presetMenu.items.first { $0.title == "\(localized("Equalizer")): Focus" })
+        let presetStates = try XCTUnwrap(presetItem.submenu?.items).filter { $0.representedObject is HeadsetMenuAction }
+        XCTAssertEqual(presetStates.first { $0.title == "Focus" }?.state, .on)
+        XCTAssertEqual(presetStates.filter { $0.title != "Focus" }.allSatisfy { $0.state == .off }, true)
+
+        // Custom curve active -> "Equalizer: Custom" with no preset checked.
+        provider.devices[0].equalizerPreset = .success(.custom)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let customMenu = NSMenu()
+        appDelegate.rebuildMenu(customMenu)
+        let customItem = try XCTUnwrap(customMenu.items.first { $0.title == "\(localized("Equalizer")): \(localized("Custom"))" })
+        let customStates = try XCTUnwrap(customItem.submenu?.items).filter { $0.representedObject is HeadsetMenuAction }
+        XCTAssertTrue(customStates.allSatisfy { $0.state == .off })
+
+        // Missing/empty native preset metadata must NOT apply user-configured fallback names.
+        let previousNames = UserDefaults.standard.string(forKey: "equalizerPresets")
+        UserDefaults.standard.set("Game, Music, Voice", forKey: "equalizerPresets")
+        defer {
+            if let previousNames { UserDefaults.standard.set(previousNames, forKey: "equalizerPresets") }
+            else { UserDefaults.standard.removeObject(forKey: "equalizerPresets") }
+        }
+        provider.devices[0].equalizerPresets = .success([])
+        provider.devices[0].equalizerPreset = .success(.preset(2))
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let unadvertisedMenu = NSMenu()
+        appDelegate.rebuildMenu(unadvertisedMenu)
+        XCTAssertNotNil(unadvertisedMenu.items.first { $0.title == "\(localized("Equalizer")): 2" })
+        XCTAssertNil(unadvertisedMenu.items.first { $0.title == "\(localized("Equalizer")): Voice" })
+
+        // Timeout (-4) on EQ preset read still surfaces as a failure and leaves title plain.
+        let timeoutFailure = HeadsetFailure(operation: .equalizerPreset, kind: .native(-4))
+        provider.devices[0].equalizerPreset = .failure(timeoutFailure)
+        XCTAssertEqual(provider.devices[0].failures, [timeoutFailure])
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let errorMenu = NSMenu()
+        appDelegate.rebuildMenu(errorMenu)
+        XCTAssertNotNil(errorMenu.items.first { $0.title == localized("Equalizer") })
+
+        // Localization check for new operation & Custom label in de, es, fr.
+        for locale in ["de", "es", "fr"] {
+            guard let path = Bundle.module.path(forResource: locale, ofType: "lproj"),
+                  let bundle = Bundle(path: path) else {
+                XCTFail("Missing \(locale).lproj bundle")
+                continue
+            }
+            let opKey = HeadsetOperation.equalizerPreset.rawValue
+            XCTAssertNotEqual(bundle.localizedString(forKey: opKey, value: nil, table: nil), opKey,
+                              "Missing \(locale) translation for \(opKey)")
+            XCTAssertNotEqual(bundle.localizedString(forKey: "Custom", value: nil, table: nil), "Custom",
+                              "Missing \(locale) translation for Custom")
         }
     }
 

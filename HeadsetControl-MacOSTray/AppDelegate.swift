@@ -716,16 +716,27 @@ import UserNotifications
     private func addEqualizerMenu(to menu: NSMenu, device: [String: Any], target: HeadsetTarget?, name: String,
                                   capabilities: [String]) {
         let hasCustom = capabilities.contains("CAP_EQUALIZER") || capabilities.contains("CAP_PARAMETRIC_EQUALIZER")
-        let title = hasCustom ? NSLocalizedString("Equalizer", comment: "Equalizer menu")
+        let baseTitle = hasCustom ? NSLocalizedString("Equalizer", comment: "Equalizer menu")
             : NSLocalizedString("Equalizer Preset", comment: "Equalizer presets menu")
-        let submenu = NSMenu(title: title)
+        let submenu = NSMenu(title: baseTitle)
         let metadata = device["equalizerPresets"] as? Result<[HeadsetEqualizerPreset], HeadsetFailure>
+        let activeSelection: HeadsetEqualizerPresetSelection? = {
+            if let reading = device["equalizerPreset"] as? Result<HeadsetEqualizerPresetSelection, HeadsetFailure>,
+               case .success(let value) = reading {
+                return value
+            }
+            return nil
+        }()
+        let fallbackNames = AppDefaults.standard.string(forKey: "equalizerPresets") ?? AppDefaults.equalizerPresets
+        var menuTitle = baseTitle
         if case .success(let presets) = metadata, !presets.isEmpty {
-            let fallback = AppDefaults.standard.string(forKey: "equalizerPresets") ?? AppDefaults.equalizerPresets
             for preset in presets {
-                let item = NSMenuItem(title: preset.name ?? AppDefaults.presetName(index: preset.index, fallbackNames: fallback),
+                let item = NSMenuItem(title: preset.name ?? AppDefaults.presetName(index: preset.index, fallbackNames: fallbackNames),
                                       action: target == nil ? nil : #selector(setEqualizerPreset(_:)), keyEquivalent: "")
                 item.target = self
+                if case .preset(let activeIndex) = activeSelection, activeIndex == preset.index {
+                    item.state = .on
+                }
                 item.representedObject = HeadsetMenuAction(target: target, value: preset.index, deviceName: name)
                 submenu.addItem(item)
             }
@@ -734,6 +745,23 @@ import UserNotifications
             if case .failure(let error) = metadata { message = error.message }
             else { message = NSLocalizedString("Preset metadata unavailable", comment: "Missing preset indices") }
             submenu.addItem(withTitle: message, action: nil, keyEquivalent: "")
+        }
+        switch activeSelection {
+        case .preset(let activeIndex):
+            let activeLabel: String
+            if case .success(let presets) = metadata,
+               let preset = presets.first(where: { $0.index == activeIndex }) {
+                activeLabel = preset.name ?? AppDefaults.presetName(index: activeIndex, fallbackNames: fallbackNames)
+            } else {
+                // Do not map configured fallback names onto indices absent from native metadata.
+                activeLabel = "\(activeIndex)"
+            }
+            menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), baseTitle, activeLabel)
+        case .custom:
+            let customLabel = NSLocalizedString("Custom", comment: "Custom equalizer curve active")
+            menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), baseTitle, customLabel)
+        case nil:
+            break
         }
         if hasCustom, let usbID = device["usbID"] as? HeadsetUSBID {
             let current = equalizerSettings.devices.first { $0.usbID == usbID }
@@ -755,7 +783,7 @@ import UserNotifications
                 switch selection {
                 case .preset(let index):
                     if case .success(let presets) = metadata, let preset = presets.first(where: { $0.index == index }) {
-                        selectedName = preset.name ?? AppDefaults.presetName(index: index, fallbackNames: AppDefaults.standard.string(forKey: "equalizerPresets") ?? AppDefaults.equalizerPresets)
+                        selectedName = preset.name ?? AppDefaults.presetName(index: index, fallbackNames: fallbackNames)
                     } else { selectedName = NSLocalizedString("Equalizer Preset", comment: "Preset selection") }
                 case .curve(let curve): selectedName = curve.kind.title
                 }
@@ -765,7 +793,7 @@ import UserNotifications
             edit.target = self
             edit.representedObject = usbID
         }
-        let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        let item = menu.addItem(withTitle: menuTitle, action: nil, keyEquivalent: "")
         menu.setSubmenu(submenu, for: item)
     }
 
@@ -895,8 +923,18 @@ import UserNotifications
                                            (NSLocalizedString("Low", comment: "Low mute LED brightness"), 1),
                                            (NSLocalizedString("Medium", comment: "Medium mute LED brightness"), 2),
                                            (NSLocalizedString("High", comment: "High mute LED brightness"), 3)]
-                            addChoiceMenu(to: menu, title: title, options: options,
-                                          action: #selector(setMicrophoneMuteLedBrightness(_:)), target: controlTarget, deviceName: deviceName)
+                            var menuTitle = title
+                            var selectedValue: Int?
+                            if let reading = device["micMuteLedBrightness"] as? Result<Int, HeadsetFailure>,
+                               case .success(let level) = reading {
+                                selectedValue = level
+                                if let label = options.first(where: { $0.1 == level })?.0 {
+                                    menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, label)
+                                }
+                            }
+                            addChoiceMenu(to: menu, title: menuTitle, options: options,
+                                          action: #selector(setMicrophoneMuteLedBrightness(_:)), target: controlTarget, deviceName: deviceName,
+                                          selectedValue: selectedValue)
                         case "CAP_VOLUME_LIMITER":
                             var menuTitle = title
                             var selectedValue: Int?
@@ -979,17 +1017,28 @@ import UserNotifications
                         case "CAP_INACTIVE_TIME":
                             let inactiveTimeMenu = NSMenu(title: NSLocalizedString("Inactive Time", comment: "Inactive Time capability"))
                             let selectedMinutes = inactiveTimeMinutesFromSettings
+                            let currentMinutes: Int? = {
+                                if let reading = device["inactiveTime"] as? Result<Int, HeadsetFailure>,
+                                   case .success(let value) = reading { return value }
+                                return nil
+                            }()
                             let inactiveOptions = [(NSLocalizedString("Off", comment: "Inactive Time off option"), 0)] + selectedMinutes.map {
                                 (inactiveTimeLabel(for: $0), $0)
                             }
                             for (optionTitle, optionValue) in inactiveOptions {
                                 let item = NSMenuItem(title: optionTitle, action: #selector(setInactiveTime(_:)), keyEquivalent: "")
                                 item.target = self
+                                item.state = (currentMinutes == optionValue) ? .on : .off
                                 item.representedObject = HeadsetMenuAction(target: controlTarget, value: optionValue, deviceName: deviceName)
                                 if controlTarget == nil { item.action = nil }
                                 inactiveTimeMenu.addItem(item)
                             }
-                            let inactiveTimeMenuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                            let menuTitle: String = {
+                                guard let currentMinutes else { return title }
+                                let label = currentMinutes == 0 ? NSLocalizedString("Off", comment: "Inactive Time off option") : inactiveTimeLabel(for: currentMinutes)
+                                return String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, label)
+                            }()
+                            let inactiveTimeMenuItem = NSMenuItem(title: menuTitle, action: nil, keyEquivalent: "")
                             menu.addItem(inactiveTimeMenuItem)
                             menu.setSubmenu(inactiveTimeMenu, for: inactiveTimeMenuItem)
                         case "CAP_EQUALIZER_PRESET":
