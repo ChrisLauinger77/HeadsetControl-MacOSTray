@@ -682,7 +682,7 @@ import XCTest
         let unnamed = HeadsetSidetone(level: 85, deviceLevel: 2, deviceMin: 0, deviceMax: 3, levelName: nil)
         let failure = HeadsetFailure(operation: .sidetone, kind: .native(-4))
         let cases: [(Result<HeadsetSidetone, HeadsetFailure>?, Int?, String)] = [
-            (.success(exact), 64, localized("Sidetone")),
+            (.success(exact), 64, String(format: localized("Sidetone: %@"), localized("Medium"))),
             (.success(between), nil, String(format: localized("Sidetone: %@"), between.levelText)),
             (.success(unnamed), nil, String(format: localized("Sidetone: %@"), unnamed.levelText)),
             (nil, nil, localized("Sidetone")),
@@ -717,7 +717,8 @@ import XCTest
             device.sidetone = HeadsetSidetone.decode(level: level, deviceLevel: 0, deviceMin: 0, deviceMax: 1, levelName: nil)
             delegate.latestDevices = [device.menuDictionary]
             delegate.rebuildMenu(menu)
-            let items = try XCTUnwrap(menu.items.first { $0.title == localized("Sidetone") }?.submenu?.items)
+            let expectedTitle = level < 0 ? localized("Sidetone") : String(format: localized("Sidetone: %@"), localized(level == 0 ? "Off" : "On"))
+            let items = try XCTUnwrap(menu.items.first { $0.title == expectedTitle }?.submenu?.items)
             XCTAssertEqual(items.map(\.title), [localized("Off"), localized("On")])
             XCTAssertEqual(items.filter { $0.state == .on }.map(\.title),
                            level < 0 ? [] : [localized(level == 0 ? "Off" : "On")])
@@ -825,7 +826,7 @@ import XCTest
         await drainResults()
         let menu = NSMenu()
         delegate.rebuildMenu(menu)
-        let submenu = try XCTUnwrap(menu.items.first { $0.title == localized("Sidetone") }?.submenu)
+        let submenu = try XCTUnwrap(menu.items.first { $0.title == String(format: localized("Sidetone: %@"), localized("Medium")) }?.submenu)
         XCTAssertEqual(submenu.items.first { $0.state == .on }?.title, localized("Medium"))
         let low = try XCTUnwrap(submenu.items.first { ($0.representedObject as? HeadsetMenuAction)?.value == 32 })
         delegate.setSidetoneLevel(low)
@@ -838,7 +839,7 @@ import XCTest
         executor.runNext()
         await drainResults()
         delegate.rebuildMenu(menu)
-        let refreshed = try XCTUnwrap(menu.items.first { $0.title == localized("Sidetone") }?.submenu)
+        let refreshed = try XCTUnwrap(menu.items.first { $0.title == String(format: localized("Sidetone: %@"), localized("High")) }?.submenu)
         XCTAssertEqual(refreshed.items.first { $0.state == .on }?.title, localized("High"))
         XCTAssertEqual(provider.profiles, [7, 7])
     }
