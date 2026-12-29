@@ -601,12 +601,14 @@ import UserNotifications
 
     @discardableResult
     private func addChoiceMenu(to menu: NSMenu, title: String, options: [(String, Int)], action: Selector,
-                               target: HeadsetTarget?, deviceName: String, selectedValue: Int? = nil) -> NSMenu {
+                               target: HeadsetTarget?, deviceName: String, selectedValue: Int? = nil,
+                               selectedIndex: Int? = nil) -> NSMenu {
         let submenu = NSMenu(title: title)
-        for (optionTitle, value) in options {
+        for (index, (optionTitle, value)) in options.enumerated() {
             let item = NSMenuItem(title: optionTitle, action: target == nil ? nil : action, keyEquivalent: "")
             item.target = self
-            item.state = (selectedValue != nil && selectedValue == value) ? .on : .off
+            let isSelected = selectedIndex.map { $0 == index } ?? (selectedValue != nil && selectedValue == value)
+            item.state = isSelected ? .on : .off
             item.representedObject = HeadsetMenuAction(target: target, value: value, deviceName: deviceName)
             submenu.addItem(item)
         }
@@ -916,7 +918,7 @@ import UserNotifications
                         case "CAP_MICROPHONE_VOLUME":
                             let options = microphoneVolumeLevelsFromSettings
                             var menuTitle = title
-                            var selectedValue: Int?
+                            var selectedIndex: Int?
                             if let reading = device["microphoneVolume"] as? Result<Int, HeadsetFailure>,
                                case .success(let volume) = reading {
                                 // HeadsetControl reports microphone volume on a 0...128 scale,
@@ -924,10 +926,10 @@ import UserNotifications
                                 // Exact match always wins; otherwise match by that quantized step,
                                 // picking the first configured preset on collision.
                                 let step = min(max(volume, 0) / 8, 15)
-                                if let match = options.first(where: { $0.1 == volume })
-                                    ?? options.first(where: { min(max($0.1, 0) / 8, 15) == step }) {
-                                    selectedValue = match.1
-                                    menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, match.0)
+                                if let index = options.firstIndex(where: { $0.1 == volume })
+                                    ?? options.firstIndex(where: { min(max($0.1, 0) / 8, 15) == step }) {
+                                    selectedIndex = index
+                                    menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, options[index].0)
                                 } else {
                                     let formattedLevel = String(format: NSLocalizedString("%d/128", comment: "Level out of 128"), volume)
                                     menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), title, formattedLevel)
@@ -935,7 +937,7 @@ import UserNotifications
                             }
                             addChoiceMenu(to: menu, title: menuTitle, options: options,
                                           action: #selector(setMicrophoneVolume(_:)), target: controlTarget, deviceName: deviceName,
-                                          selectedValue: selectedValue)
+                                          selectedIndex: selectedIndex)
                         case "CAP_SIDETONE":
                             addSidetoneMenu(to: menu, title: title, target: controlTarget, deviceName: deviceName,
                                             mode: device["sidetoneMode"] as? HeadsetSidetoneMode ?? .unknown,

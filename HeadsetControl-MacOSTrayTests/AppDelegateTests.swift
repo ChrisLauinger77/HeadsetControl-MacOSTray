@@ -582,6 +582,20 @@ import XCTest
         let collisionItem = try XCTUnwrap(collisionMenu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("High"))" })
         XCTAssertEqual(collisionItem.submenu?.items.first { $0.title == localized("High") }?.state, .on)
         XCTAssertEqual(collisionItem.submenu?.items.first { $0.title == localized("Maximum") }?.state, .off)
+
+        // Two presets with identical values (High and Maximum both 128):
+        // only the first matched preset receives the checkmark.
+        UserDefaults.standard.set(128, forKey: "microphoneVolumeHigh")
+        UserDefaults.standard.set(128, forKey: "microphoneVolumeMax")
+        provider.devices[0].microphoneVolume = .success(128)
+        appDelegate.updateStatusItem()
+        executor.runNext()
+        await drainResults()
+        let duplicateMenu = NSMenu()
+        appDelegate.rebuildMenu(duplicateMenu)
+        let duplicateItem = try XCTUnwrap(duplicateMenu.items.first { $0.title == "\(localized("Microphone Volume")): \(localized("High"))" })
+        XCTAssertEqual(duplicateItem.submenu?.items.first { $0.title == localized("High") }?.state, .on)
+        XCTAssertEqual(duplicateItem.submenu?.items.first { $0.title == localized("Maximum") }?.state, .off)
     }
 
     func testPostCommandRefreshRunsOnlyForReadableSettings() async throws {
