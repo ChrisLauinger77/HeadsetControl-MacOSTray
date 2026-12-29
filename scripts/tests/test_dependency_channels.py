@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -175,6 +176,27 @@ class GitChannelTests(unittest.TestCase):
                 channels.validate_remote(contract("release", self.snapshot))
             with self.assertRaisesRegex(ValueError, "not a commit"):
                 channels.validate_remote(contract("snapshot", self.tag_object))
+
+    def test_validation_cleans_up_a_pack_created_during_removal(self):
+        rmdir = os.rmdir
+        pack_removal_attempts = 0
+
+        def create_late_pack(path, *, dir_fd=None):
+            nonlocal pack_removal_attempts
+            if Path(path).name == "pack":
+                pack_removal_attempts += 1
+                if pack_removal_attempts == 1:
+                    fd = os.open(Path(path) / "late.pack", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=dir_fd)
+                    os.close(fd)
+            rmdir(path, dir_fd=dir_fd)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with (patch.object(channels, "git", self.redirected_git),
+                  patch.object(tempfile, "tempdir", directory),
+                  patch.object(os, "rmdir", create_late_pack)):
+                channels.validate_remote(contract("snapshot", self.snapshot))
+            self.assertEqual(list(Path(directory).iterdir()), [])
+        self.assertEqual(pack_removal_attempts, 2)
 
     def test_snapshot_to_release_uses_real_ancestry(self):
         with patch.object(channels, "git", self.redirected_git):

@@ -2,11 +2,14 @@
 
 import argparse
 import copy
+import errno
 import json
 import os
 import re
 import subprocess
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +21,30 @@ REPOSITORY = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.g
 def git(directory, *args, check=True):
     return subprocess.run(["git", "-C", str(directory), *map(str, args)], check=check,
                           text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+
+
+def init_temporary_repository(directory):
+    git(directory, "init", "--bare")
+    # Post-fetch maintenance can outlive Git and write files during cleanup.
+    git(directory, "config", "--local", "maintenance.auto", "false")
+
+
+@contextmanager
+def temporary_repository_directory(prefix):
+    directory = tempfile.TemporaryDirectory(prefix=prefix)
+    try:
+        yield directory.name
+    finally:
+        # A late write can make rmdir fail after the recursive scan.
+        for attempt in range(5):
+            try:
+                directory.cleanup()
+            except OSError as error:
+                if error.errno != errno.ENOTEMPTY or attempt == 4:
+                    raise
+                time.sleep(0.05 * (2 ** attempt))
+            else:
+                break
 
 
 def validate_headsetcontrol(dependency):
@@ -116,7 +143,7 @@ def require_ancestor(repository, snapshot, release, directory):
     """Deepen only the two exact tips until ancestry is proven or history is complete."""
     if not SHA.fullmatch(snapshot) or not SHA.fullmatch(release):
         raise ValueError("Ancestry checks require two full commit SHAs")
-    git(directory, "init", "--bare")
+    init_temporary_repository(directory)
     git(directory, "fetch", "--no-tags", "--filter=blob:none", "--depth=1", repository,
         f"{snapshot}:refs/heads/snapshot", f"{release}:refs/heads/release")
     depth = 32
@@ -144,8 +171,8 @@ def require_ancestor(repository, snapshot, release, directory):
 def validate_remote(contract, base=None):
     dependency = validate_contract(contract)
     needs_ancestry = transition(base, contract) if base is not None else False
-    with tempfile.TemporaryDirectory(prefix="headset-channel-") as directory:
-        git(directory, "init", "--bare")
+    with temporary_repository_directory(prefix="headset-channel-") as directory:
+        init_temporary_repository(directory)
         # Verify the pinned object is a commit, even for a snapshot baseline.
         git(directory, "fetch", "--no-tags", "--depth=1", dependency["repository"], dependency["revision"])
         actual = git(directory, "rev-parse", "FETCH_HEAD^{commit}").stdout.strip()
@@ -153,7 +180,7 @@ def validate_remote(contract, base=None):
             raise ValueError("The pinned HeadsetControl object is not a commit")
         verify_release_tag(directory, dependency)
     if needs_ancestry:
-        with tempfile.TemporaryDirectory(prefix="headset-ancestry-") as directory:
+        with temporary_repository_directory(prefix="headset-ancestry-") as directory:
             require_ancestor(dependency["repository"], base["headsetcontrol"]["revision"],
                              dependency["revision"], directory)
 
