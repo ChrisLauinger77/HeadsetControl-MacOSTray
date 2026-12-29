@@ -780,8 +780,10 @@ import UserNotifications
                 menu.addItem(withTitle: NSLocalizedString("No devices in last check", comment: "Empty cached discovery"), action: nil, keyEquivalent: "")
             }
             menu.addItem(NSMenuItem.separator())
-            let refreshItem = menu.addItem(withTitle: NSLocalizedString("Refresh", comment: "Refresh menu item"), action: #selector(handleRefreshNotification), keyEquivalent: "r")
-            refreshItem.target = self
+            if refreshFailure == nil {
+                let refreshItem = menu.addItem(withTitle: NSLocalizedString("Refresh", comment: "Refresh menu item"), action: #selector(handleRefreshNotification), keyEquivalent: "r")
+                refreshItem.target = self
+            }
             menu.addItem(withTitle: NSLocalizedString("Settings...", comment: "Settings menu item"), action: #selector(openSettings), keyEquivalent: "s")
             menu.addItem(withTitle: NSLocalizedString("Quit", comment: "Quit menu item"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             return
@@ -970,8 +972,10 @@ import UserNotifications
             }
         }
         menu.addItem(NSMenuItem.separator())
-        let refreshItem = menu.addItem(withTitle: NSLocalizedString("Refresh", comment: "Refresh menu item"), action: #selector(handleRefreshNotification), keyEquivalent: "r")
-        refreshItem.target = self
+        if refreshFailure == nil {
+            let refreshItem = menu.addItem(withTitle: NSLocalizedString("Refresh", comment: "Refresh menu item"), action: #selector(handleRefreshNotification), keyEquivalent: "r")
+            refreshItem.target = self
+        }
         menu.addItem(withTitle: NSLocalizedString("Settings...", comment: "Settings menu item"), action: #selector(openSettings), keyEquivalent: "s")
         menu.addItem(withTitle: NSLocalizedString("Quit", comment: "Quit menu item"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }

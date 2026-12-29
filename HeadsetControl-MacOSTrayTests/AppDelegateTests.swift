@@ -476,6 +476,12 @@ import XCTest
         await drainResults()
         XCTAssertEqual(provider.profiles.count, 2)
 
+        // While the menu is already tracking open, menuNeedsUpdate must not trigger a retry loop.
+        appDelegate.menuWillOpen(menu)
+        appDelegate.menuNeedsUpdate(menu)
+        XCTAssertTrue(executor.jobs.isEmpty, "Open menu must not auto-retry during menuNeedsUpdate")
+        appDelegate.menuDidClose(menu)
+
         // Permanent errors must NOT trigger a refresh on every menu open.
         for permanentFailure in [
             HeadsetFailure(operation: .equalizer, kind: .invalidResponse("Parametric EQ layout")),
@@ -979,6 +985,7 @@ import XCTest
         delegate.rebuildMenu(menu)
         XCTAssertEqual(delegate.refreshFailure, provider.fetchFailure)
         XCTAssertTrue(menu.items.contains { $0.title == localized("Retry refresh") })
+        XCTAssertFalse(menu.items.contains { $0.title == localized("Refresh") })
         XCTAssertFalse(menu.items.contains { $0.title == localized("No devices found") })
         provider.fetchFailure = nil
         delegate.updateStatusItem()
@@ -986,6 +993,7 @@ import XCTest
         await drainResults()
         delegate.rebuildMenu(menu)
         XCTAssertTrue(menu.items.contains { $0.title == localized("No devices found") })
+        XCTAssertTrue(menu.items.contains { $0.title == localized("Refresh") })
         XCTAssertNil(delegate.refreshFailure)
     }
 
