@@ -223,7 +223,16 @@ import Foundation
                 completion(result)
                 if case .success = result, !self.stopped, self.session === session {
                     switch command {
-                    case .sidetone, .headsetVolume, .equalizerPreset, .customEqualizer: self.refresh(testProfile: testProfile)
+                    case .sidetone, .headsetVolume, .equalizerPreset, .customEqualizer:
+                        self.refresh(testProfile: testProfile)
+                    case .microphoneVolume:
+                        if self.snapshot.devices?.contains(where: { $0.target == target && $0.microphoneVolume != nil }) == true {
+                            self.refresh(testProfile: testProfile)
+                        }
+                    case .volumeLimiter:
+                        if self.snapshot.devices?.contains(where: { $0.target == target && $0.volumeLimiter != nil }) == true {
+                            self.refresh(testProfile: testProfile)
+                        }
                     default: break
                     }
                 }

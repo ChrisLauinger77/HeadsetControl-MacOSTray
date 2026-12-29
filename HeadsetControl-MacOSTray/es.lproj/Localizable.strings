@@ -209,3 +209,4 @@
 "Light Colors" = "Colores de las luces";
 "Colors offered in the Lights menu on headsets that support them. Choosing one also turns the lights on; black may turn them off." = "Colores que ofrece el menú Luces en los auriculares compatibles. Elegir uno también enciende las luces; el negro puede apagarlas.";
 "Color %d:" = "Color %d:";
+"%@: %@" = "%@: %@";
