@@ -716,16 +716,27 @@ import UserNotifications
     private func addEqualizerMenu(to menu: NSMenu, device: [String: Any], target: HeadsetTarget?, name: String,
                                   capabilities: [String]) {
         let hasCustom = capabilities.contains("CAP_EQUALIZER") || capabilities.contains("CAP_PARAMETRIC_EQUALIZER")
-        let title = hasCustom ? NSLocalizedString("Equalizer", comment: "Equalizer menu")
+        let baseTitle = hasCustom ? NSLocalizedString("Equalizer", comment: "Equalizer menu")
             : NSLocalizedString("Equalizer Preset", comment: "Equalizer presets menu")
-        let submenu = NSMenu(title: title)
+        let submenu = NSMenu(title: baseTitle)
         let metadata = device["equalizerPresets"] as? Result<[HeadsetEqualizerPreset], HeadsetFailure>
+        let activeSelection: HeadsetEqualizerPresetSelection? = {
+            if let reading = device["equalizerPreset"] as? Result<HeadsetEqualizerPresetSelection, HeadsetFailure>,
+               case .success(let value) = reading {
+                return value
+            }
+            return nil
+        }()
+        let fallbackNames = AppDefaults.standard.string(forKey: "equalizerPresets") ?? AppDefaults.equalizerPresets
+        var menuTitle = baseTitle
         if case .success(let presets) = metadata, !presets.isEmpty {
-            let fallback = AppDefaults.standard.string(forKey: "equalizerPresets") ?? AppDefaults.equalizerPresets
             for preset in presets {
-                let item = NSMenuItem(title: preset.name ?? AppDefaults.presetName(index: preset.index, fallbackNames: fallback),
+                let item = NSMenuItem(title: preset.name ?? AppDefaults.presetName(index: preset.index, fallbackNames: fallbackNames),
                                       action: target == nil ? nil : #selector(setEqualizerPreset(_:)), keyEquivalent: "")
                 item.target = self
+                if case .preset(let activeIndex) = activeSelection, activeIndex == preset.index {
+                    item.state = .on
+                }
                 item.representedObject = HeadsetMenuAction(target: target, value: preset.index, deviceName: name)
                 submenu.addItem(item)
             }
@@ -734,6 +745,22 @@ import UserNotifications
             if case .failure(let error) = metadata { message = error.message }
             else { message = NSLocalizedString("Preset metadata unavailable", comment: "Missing preset indices") }
             submenu.addItem(withTitle: message, action: nil, keyEquivalent: "")
+        }
+        switch activeSelection {
+        case .preset(let activeIndex):
+            let activeLabel: String
+            if case .success(let presets) = metadata,
+               let preset = presets.first(where: { $0.index == activeIndex }) {
+                activeLabel = preset.name ?? AppDefaults.presetName(index: activeIndex, fallbackNames: fallbackNames)
+            } else {
+                activeLabel = AppDefaults.presetName(index: activeIndex, fallbackNames: fallbackNames)
+            }
+            menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), baseTitle, activeLabel)
+        case .custom:
+            let customLabel = NSLocalizedString("Custom", comment: "Custom equalizer curve active")
+            menuTitle = String(format: NSLocalizedString("%@: %@", comment: "Setting title and current value"), baseTitle, customLabel)
+        case nil:
+            break
         }
         if hasCustom, let usbID = device["usbID"] as? HeadsetUSBID {
             let current = equalizerSettings.devices.first { $0.usbID == usbID }
@@ -755,7 +782,7 @@ import UserNotifications
                 switch selection {
                 case .preset(let index):
                     if case .success(let presets) = metadata, let preset = presets.first(where: { $0.index == index }) {
-                        selectedName = preset.name ?? AppDefaults.presetName(index: index, fallbackNames: AppDefaults.standard.string(forKey: "equalizerPresets") ?? AppDefaults.equalizerPresets)
+                        selectedName = preset.name ?? AppDefaults.presetName(index: index, fallbackNames: fallbackNames)
                     } else { selectedName = NSLocalizedString("Equalizer Preset", comment: "Preset selection") }
                 case .curve(let curve): selectedName = curve.kind.title
                 }
@@ -765,7 +792,7 @@ import UserNotifications
             edit.target = self
             edit.representedObject = usbID
         }
-        let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+        let item = menu.addItem(withTitle: menuTitle, action: nil, keyEquivalent: "")
         menu.setSubmenu(submenu, for: item)
     }
 

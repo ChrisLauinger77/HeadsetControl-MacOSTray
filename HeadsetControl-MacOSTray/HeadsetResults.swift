@@ -14,7 +14,13 @@ nonisolated enum HeadsetOperation: String, Sendable {
     case microphone = "Microphone"
     case boomMicrophone = "Boom mic"
     case equalizer = "Equalizer"
+    case equalizerPreset = "Equalizer Preset"
     case command = "Control"
+}
+
+nonisolated enum HeadsetEqualizerPresetSelection: Equatable, Sendable {
+    case preset(Int)
+    case custom
 }
 
 nonisolated struct HeadsetFailure: Error, Equatable, Sendable {

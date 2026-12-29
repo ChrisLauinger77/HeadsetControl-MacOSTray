@@ -103,6 +103,7 @@ nonisolated struct HeadsetDevice: Sendable {
     var microphoneMuted: Result<Bool, HeadsetFailure>? = nil
     var microphoneAttached: Result<Bool, HeadsetFailure>? = nil
     var equalizerPresets: Result<[HeadsetEqualizerPreset], HeadsetFailure>? = nil
+    var equalizerPreset: Result<HeadsetEqualizerPresetSelection, HeadsetFailure>? = nil
     var equalizerInfo: Result<GraphicEqualizerInfo, HeadsetFailure>? = nil
     var parametricEqualizerInfo: Result<ParametricEqualizerInfo, HeadsetFailure>? = nil
     var target: HeadsetTarget? = nil
@@ -120,6 +121,7 @@ nonisolated struct HeadsetDevice: Sendable {
         if case .failure(let error) = microphoneMuted { result.append(error) }
         if case .failure(let error) = microphoneAttached { result.append(error) }
         if case .failure(let error) = equalizerPresets { result.append(error) }
+        if case .failure(let error) = equalizerPreset { result.append(error) }
         // Missing optional layout metadata is expected on some devices until
         // an EQ command. It must not turn normal discovery into a recovery loop.
         if case .failure(let error) = equalizerInfo, error.kind != .native(-2) { result.append(error) }
@@ -148,6 +150,7 @@ nonisolated struct HeadsetDevice: Sendable {
         result["microphoneMuted"] = microphoneMuted
         result["microphoneAttached"] = microphoneAttached
         result["equalizerPresets"] = equalizerPresets
+        result["equalizerPreset"] = equalizerPreset
         result["usbID"] = usbID
         result["equalizerInfo"] = equalizerInfo
         result["parametricEqualizerInfo"] = parametricEqualizerInfo

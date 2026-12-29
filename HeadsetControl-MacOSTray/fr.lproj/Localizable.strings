@@ -210,3 +210,4 @@
 "Colors offered in the Lights menu on headsets that support them. Choosing one also turns the lights on; black may turn them off." = "Couleurs proposées dans le menu Éclairage pour les casques compatibles. En choisir une allume aussi l’éclairage ; le noir peut l’éteindre.";
 "Color %d:" = "Couleur %d :";
 "%@: %@" = "%@ : %@";
+"Custom" = "Personnalisé";
