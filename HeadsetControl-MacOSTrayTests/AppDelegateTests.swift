@@ -1,5 +1,4 @@
 import AppKit
-import HeadsetControlCLib
 import XCTest
 @testable import HeadsetControl_MacOSTray
 
@@ -1435,46 +1434,35 @@ import XCTest
         }
     }
 
-    func testReadableEqualizerPresetAndCustomSelection() async throws {
-        // Real test device: profile 7 reads preset 2 (Treble Boost) and ignores any connected physical headset.
+    private func nativeTestDevice(profile: Int) async throws -> HeadsetDevice {
         let service = HeadsetControlService()
-        let presetResult = await withCheckedContinuation { continuation in
-            HeadsetIOWorker.shared.enqueue { continuation.resume(returning: service.fetchDevices(testProfile: 7)) }
+        let result = await withCheckedContinuation { continuation in
+            HeadsetIOWorker.shared.enqueue { continuation.resume(returning: service.fetchDevices(testProfile: profile)) }
         }
-        let defaultDevice = try XCTUnwrap(presetResult.get().first { $0.usbID == .testDevice })
-        XCTAssertEqual(try XCTUnwrap(defaultDevice.equalizerPreset).get(), .preset(2))
+        let device = try XCTUnwrap(result.get().first)
+        XCTAssertEqual(device.usbID, .testDevice)
+        XCTAssertEqual(device.target, .test(profile: profile))
+        return device
+    }
 
-        // Profile 11 is outside AppDefaults.testProfiles (0...10), so verify HSC_EQUALIZER_PRESET_CUSTOM directly.
-        let customRaw: (code: hsc_result_t, preset: UInt8) = await withCheckedContinuation { continuation in
-            HeadsetIOWorker.shared.enqueue {
-                let wasEnabled = hsc_is_test_device_enabled()
-                let previousProfile = hsc_get_test_profile()
-                hsc_enable_test_device(true)
-                hsc_set_test_profile(11)
-                defer {
-                    hsc_set_test_profile(previousProfile)
-                    hsc_enable_test_device(wasEnabled)
-                }
-                var handles: UnsafeMutablePointer<hsc_headset_t?>?
-                let count = hsc_discover(&handles)
-                defer { if let handles { hsc_free_headsets(handles, count) } }
-                guard count > 0, let handles else {
-                    continuation.resume(returning: (HSC_RESULT_ERROR, 0))
-                    return
-                }
-                for idx in 0..<Int(count) {
-                    if let h = handles[idx], hsc_get_vendor_id(h) == 0xF00B, hsc_get_product_id(h) == 0xA00C {
-                        var value: UInt8 = 0
-                        let code = hsc_get_equalizer_preset(h, &value)
-                        continuation.resume(returning: (code, value))
-                        return
-                    }
-                }
-                continuation.resume(returning: (HSC_RESULT_ERROR, 0))
-            }
-        }
-        XCTAssertEqual(customRaw.code, HSC_RESULT_OK)
-        XCTAssertEqual(customRaw.preset, UInt8(HSC_EQUALIZER_PRESET_CUSTOM))
+    func testNativeInactiveTimeOffProfile() async throws {
+        let device = try await nativeTestDevice(profile: 12)
+        XCTAssertEqual(try XCTUnwrap(device.inactiveTime).get(), 0)
+
+        let delegate = AppDelegate()
+        delegate.latestDevices = [device.menuDictionary]
+        let menu = NSMenu()
+        delegate.rebuildMenu(menu)
+        let title = String(format: localized("%@: %@"), localized("Inactive Time"), localized("Off"))
+        let submenu = try XCTUnwrap(menu.item(withTitle: title)?.submenu)
+        XCTAssertEqual(submenu.item(withTitle: localized("Off"))?.state, .on)
+    }
+
+    func testReadableEqualizerPresetAndCustomSelection() async throws {
+        let defaultDevice = try await nativeTestDevice(profile: 7)
+        XCTAssertEqual(try XCTUnwrap(defaultDevice.equalizerPreset).get(), .preset(2))
+        let customDevice = try await nativeTestDevice(profile: 11)
+        XCTAssertEqual(try XCTUnwrap(customDevice.equalizerPreset).get(), .custom)
 
         let executor = ManualHeadsetExecutor()
         let provider = RecordingHeadsetProvider()

@@ -250,6 +250,10 @@ struct SettingsSection<Content: View>: View {
                                 .tag(9)
                             Text(NSLocalizedString("10 - Limited capabilities", comment: "Test mode 10"))
                                 .tag(10)
+                            Text(NSLocalizedString("11 - Custom equalizer", comment: "Test mode 11"))
+                                .tag(11)
+                            Text(NSLocalizedString("12 - Inactive time off", comment: "Test mode 12"))
+                                .tag(12)
                             Text(NSLocalizedString("Disabled", comment: "Test mode disabled"))
                                 .tag(0)
                         }
