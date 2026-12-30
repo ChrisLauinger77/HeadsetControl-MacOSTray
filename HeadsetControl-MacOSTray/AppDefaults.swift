@@ -30,8 +30,8 @@ nonisolated enum AppDefaults {
     static let updateIntervalRange = 60...3600
     static let snapshotFreshnessGrace: TimeInterval = 60
     static let testProfile = 0
-    // Profile 9 is battery-only; 10 adds write-only sidetone and lights.
-    static let testProfiles = Array(0...10)
+    // Zero disables test mode. Profiles 1 through 12 select the native test device.
+    static let testProfiles = Array(0...12)
     static let lowBatteryThreshold = 25
     static let lowBatteryThresholdRange = 1...30
     static let notifyOnLowBattery = true
